@@ -65,3 +65,25 @@ def test_header_order_unset_stamps_and_qos_survive(tmp_path):
         qos = next(c for c in reader.connections if c.topic == "/tf_static").ext.offered_qos_profiles
     assert stamps == [int((T0 + 0.2) * 10**9), int((T0 + 0.5) * 10**9), int((T0 + 1.0) * 10**9)]
     assert qos[0].durability == QosDurability.TRANSIENT_LOCAL
+
+
+def test_an_interrupted_sort_leaves_no_bag_behind(tmp_path, monkeypatch):
+    """The writer closes on the way out, so a partial output would look like a whole bag."""
+    import pytest
+    from rosbags.rosbag2 import Writer
+
+    src = write_bag(tmp_path / "src", frames=6)
+    out = tmp_path / "sorted"
+    real = Writer.write
+    written = []
+
+    def write(self, *a, **k):
+        if len(written) == 10:
+            raise KeyboardInterrupt
+        written.append(1)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Writer, "write", write)
+    with pytest.raises(KeyboardInterrupt):
+        sort_bag.sort_bag(src, out)
+    assert not out.exists()

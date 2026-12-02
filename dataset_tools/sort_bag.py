@@ -35,39 +35,46 @@ def sort_bag(input_path: Path, output_path: Path, overwrite: bool = False) -> in
     messages = []
 
     print(f"Reading messages from {input_path}...")
-    with AnyReader([input_path]) as reader, Writer(output_path, version=8) as writer:
-        # Connections first, so a schema nothing can define fails before the bag is loaded;
-        # the source's definition, hash, QoS and format carry over (/tf_static stays latched).
-        conns = {}
-        for c in reader.connections:
-            if (c.topic, c.msgtype) in conns:
-                continue
-            kw = dict(serialization_format=c.ext.serialization_format, offered_qos_profiles=c.ext.offered_qos_profiles)
-            if c.msgdef.data and c.digest:
-                kw.update(msgdef=c.msgdef.data, rihs01=c.digest)
-            else:
-                kw["typestore"] = reader.typestore
-            conns[c.topic, c.msgtype] = writer.add_connection(c.topic, c.msgtype, **kw)
+    try:
+        with AnyReader([input_path]) as reader, Writer(output_path, version=8) as writer:
+            # Connections first, so a schema nothing can define fails before the bag is loaded;
+            # the source's definition, hash, QoS and format carry over (/tf_static stays latched).
+            conns = {}
+            for c in reader.connections:
+                if (c.topic, c.msgtype) in conns:
+                    continue
+                kw = dict(
+                    serialization_format=c.ext.serialization_format, offered_qos_profiles=c.ext.offered_qos_profiles
+                )
+                if c.msgdef.data and c.digest:
+                    kw.update(msgdef=c.msgdef.data, rihs01=c.digest)
+                else:
+                    kw["typestore"] = reader.typestore
+                conns[c.topic, c.msgtype] = writer.add_connection(c.topic, c.msgtype, **kw)
 
-        for connection, timestamp, rawdata in reader.messages():
-            # Readers order by the bag timestamp, so the header stamp is written there.
-            # An unset stamp (zero or boot clock) keeps the receive time, as the extractor does.
-            t = timestamp
-            try:
-                msg = reader.deserialize(rawdata, connection.msgtype)
-                stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
-                if stamp >= MIN_VALID_STAMP * 10**9:
-                    t = stamp
-            except Exception:  # noqa: BLE001  (no header, or undecodable: receive time)
-                pass
-            messages.append((t, connection.topic, connection.msgtype, rawdata))
+            for connection, timestamp, rawdata in reader.messages():
+                # Readers order by the bag timestamp, so the header stamp is written there.
+                # An unset stamp (zero or boot clock) keeps the receive time, as the extractor does.
+                t = timestamp
+                try:
+                    msg = reader.deserialize(rawdata, connection.msgtype)
+                    stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+                    if stamp >= MIN_VALID_STAMP * 10**9:
+                        t = stamp
+                except Exception:  # noqa: BLE001  (no header, or undecodable: receive time)
+                    pass
+                messages.append((t, connection.topic, connection.msgtype, rawdata))
 
-        print(f"Loaded {len(messages)} messages. Sorting...")
-        messages.sort(key=lambda x: x[0])
+            print(f"Loaded {len(messages)} messages. Sorting...")
+            messages.sort(key=lambda x: x[0])
 
-        print(f"Writing sorted messages to {output_path}...")
-        for t, topic, msgtype, rawdata in messages:
-            writer.write(conns[topic, msgtype], t, rawdata)
+            print(f"Writing sorted messages to {output_path}...")
+            for t, topic, msgtype, rawdata in messages:
+                writer.write(conns[topic, msgtype], t, rawdata)
+    except BaseException:
+        # The writer closes on the way out, leaving a well-formed bag of what was written so far.
+        shutil.rmtree(output_path, ignore_errors=True)
+        raise
 
     print(f"Successfully wrote sorted bag to: {output_path}")
     return len(messages)

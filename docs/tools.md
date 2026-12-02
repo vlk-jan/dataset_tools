@@ -277,7 +277,8 @@ Rewrites a bag with its messages sorted by header timestamp; messages without a
 usable header stamp keep their bag receive time. The extractor already sorts
 timestamps before pairing frames, so this tool is rarely needed. The entire bag
 is loaded into memory during sorting. An existing output is refused unless
-`--overwrite` is passed.
+`--overwrite` is passed. A sort that fails or is interrupted removes its
+partial output.
 
 ```bash
 helhest-sort-bag <input-bag> <output-bag> [--overwrite]
