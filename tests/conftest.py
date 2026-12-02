@@ -43,6 +43,7 @@ def write_scene(
         np.array([[600.0, 0.0, 320.0], [0.0, 600.0, 240.0], [0.0, 0.0, 1.0]]),
     )
     (scene_dir / "source_bag.txt").write_text("synthetic_bag\n")
+    np.savetxt(scene_dir / "T_cam_to_base.txt", np.eye(4))
     return scene_dir
 
 

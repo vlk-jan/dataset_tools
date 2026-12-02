@@ -22,7 +22,7 @@ def test_clean_scene_passes(scene: Path):
     assert report.stats["frames"] == 4
     assert report.stats["points_mean"] == 32
     assert report.stats["cloud_dtype"] == "float32"
-    assert report.extras == ["source_bag.txt"]
+    assert report.extras == ["source_bag.txt", "T_cam_to_base.txt"]
 
 
 def _write_gps(scene: Path, rows: np.ndarray) -> None:
@@ -244,6 +244,10 @@ def test_main_markdown_table(tmp_path: Path, capsys):
     assert "| 0000 | OK | 2 |" in out.replace(" |  |", " |")
 
 
+#: write_scene's first data_ts: ground truth on this clock overlaps the frames.
+T0 = 1_700_000_000.0
+
+
 def _write_gt(scene: Path, segments: list[tuple[float, float, int, str]], stray: int = 0) -> None:
     """Anchored ground truth at 10 Hz for the given (start, end, n_poses, reason) rows."""
     from dataset_tools import gt_io
@@ -266,27 +270,27 @@ def _write_gt(scene: Path, segments: list[tuple[float, float, int, str]], stray:
 
 
 def test_ground_truth_that_matches_its_segment_table_is_clean(scene: Path):
-    _write_gt(scene, [(100.0, 101.9, 20, "gap"), (110.0, 110.9, 10, "end_of_run")])
+    _write_gt(scene, [(T0, T0 + 1.9, 20, "gap"), (T0 + 10.0, T0 + 10.9, 10, "end_of_run")])
     report = vs.validate_scene(scene)
     assert report.status() == "OK", (report.errors, report.warnings)
     assert report.stats["gt_poses"] == 30 and report.stats["gt_segments"] == 2
 
 
 def test_a_segment_pose_count_that_disagrees_with_the_poses_is_an_error(scene: Path):
-    _write_gt(scene, [(100.0, 101.9, 20, "gap")])
-    (scene / "odometry_segments.txt").write_text("# h\n0 100.000000 101.900000 25 gap\n")
+    _write_gt(scene, [(T0, T0 + 1.9, 20, "gap")])
+    (scene / "odometry_segments.txt").write_text(f"# h\n0 {T0:.6f} {T0 + 1.9:.6f} 25 gap\n")
     report = vs.validate_scene(scene)
     assert any("n_poses is 25" in e for e in report.errors)
 
 
 def test_overlapping_segments_are_an_error(scene: Path):
-    _write_gt(scene, [(100.0, 101.9, 20, "gap"), (101.5, 102.4, 10, "end_of_run")])
+    _write_gt(scene, [(T0, T0 + 1.9, 20, "gap"), (T0 + 1.5, T0 + 2.4, 10, "end_of_run")])
     report = vs.validate_scene(scene)
     assert any("overlap" in e for e in report.errors)
 
 
 def test_poses_outside_every_segment_and_unanchored_segments_are_warnings(scene: Path):
-    _write_gt(scene, [(100.0, 101.9, 20, "gap")], stray=3)
+    _write_gt(scene, [(T0, T0 + 1.9, 20, "gap")], stray=3)
     T = np.loadtxt(scene / "odometry.txt", comments="#")
     T[0, 4] = 7.0  # first pose of the segment: x = 7, not the identity
     np.savetxt(scene / "odometry.txt", T, fmt="%.6f", header=vs.read_trajectory.__module__)
@@ -442,9 +446,9 @@ def test_the_keyframe_lists_are_checked_against_the_manifest_s_hold_out(tmp_path
 
 
 def test_duplicate_segment_numbers_are_an_error(scene: Path):
-    _write_gt(scene, [(100.0, 101.9, 20, "gap"), (110.0, 110.9, 10, "end_of_run")])
+    _write_gt(scene, [(T0, T0 + 1.9, 20, "gap"), (T0 + 10.0, T0 + 10.9, 10, "end_of_run")])
     (scene / "odometry_segments.txt").write_text(
-        "# h\n1 100.000000 101.900000 20 gap\n1 110.000000 110.900000 10 end_of_run\n"
+        f"# h\n1 {T0:.6f} {T0 + 1.9:.6f} 20 gap\n1 {T0 + 10.0:.6f} {T0 + 10.9:.6f} 10 end_of_run\n"
     )
     report = vs.validate_scene(scene)
     assert any("not unique" in e for e in report.errors)
@@ -457,3 +461,123 @@ def test_a_repeated_stamp_does_not_inflate_the_max_speed(scene: Path):
     report = vs.validate_scene(scene)
     assert not any("m/s" in w for w in report.warnings)
     assert report.stats["max_speed_mps"] == pytest.approx(2.0)
+
+
+def test_images_without_a_camera_extrinsic_are_a_warning(scene: Path):
+    (scene / "T_cam_to_base.txt").unlink()
+    report = vs.validate_scene(scene)
+    assert [m.code for m in report.messages if m.severity == vs.WARNING] == ["NO_CAM_EXTRINSIC"]
+
+
+def test_transforms_not_anchored_at_frame_0_is_a_warning(scene: Path):
+    T = np.load(scene / "transforms.npy")
+    T[:, 1, 3] += 50.0
+    np.save(scene / "transforms.npy", T)
+    report = vs.validate_scene(scene)
+    assert [m.code for m in report.messages if m.severity == vs.WARNING] == ["ODO_ANCHOR"]
+
+
+def _moving_gt(scene: Path, frames: int = 140, period: float = 1 / 14) -> tuple[np.ndarray, np.ndarray]:
+    """A scene whose transforms.npy is odometry.txt (one segment, 50 Hz) sampled at data_ts, as the extractor does.
+
+    The robot drives from rest at 1.5 m/s into a left curve, so a clock offset changes the motion.
+    """
+    from dataset_tools import gt_io
+    from dataset_tools.extract.sync import interpolate_poses
+    from dataset_tools.transforms import euler_matrix
+
+    write_scene(scene, frames=frames, period=period)
+    data_ts = np.loadtxt(scene / "data_ts.txt")
+    ts = np.arange(data_ts[0] - 0.5, data_ts[-1] + 0.5, 0.02)
+    t = ts - ts[0]
+    speed = np.minimum(t, 1.5)
+    yaw = 0.05 * t**2
+    xy = np.cumsum(np.stack([speed * np.cos(yaw), speed * np.sin(yaw)], axis=1) * 0.02, axis=0)
+    poses = np.tile(np.eye(4), (len(ts), 1, 1))
+    poses[:, :3, :3] = [euler_matrix(0.0, 0.0, a)[:3, :3] for a in yaw]
+    poses[:, :2, 3] = xy
+    poses = gt_io.anchor_to_first(poses)
+    gt_io.write_trajectory(scene / "odometry.txt", ts, poses)
+    gt_io.write_segments(scene / "odometry_segments.txt", [gt_io.SegmentRow(0, ts[0], ts[-1], len(ts), "end_of_run")])
+    matched, _ = interpolate_poses(data_ts, ts, poses)
+    np.save(scene / "transforms.npy", gt_io.anchor_to_first(matched))
+    return ts, poses
+
+
+def test_transforms_that_match_the_ground_truth_are_clean(tmp_path: Path):
+    scene = tmp_path / "0000"
+    _moving_gt(scene)
+    report = vs.validate_scene(scene)
+    assert report.status() == "OK", report.messages
+
+
+def test_ground_truth_rotated_after_transforms_is_a_mismatch(tmp_path: Path):
+    from dataset_tools import gt_io
+    from dataset_tools.odom_frame import corrected
+    from dataset_tools.transforms import euler_matrix
+
+    scene = tmp_path / "0000"
+    ts, poses = _moving_gt(scene)
+    gt_io.write_trajectory(
+        scene / "odometry.txt", ts, corrected(poses, euler_matrix(0.0, np.radians(0.8), 0.0)[:3, :3])
+    )
+    report = vs.validate_scene(scene)
+    assert [m.code for m in report.messages if m.severity == vs.WARNING] == ["GT_MISMATCH"]
+
+
+def test_transforms_one_frame_off_is_a_mismatch(tmp_path: Path):
+    from dataset_tools import gt_io
+
+    scene = tmp_path / "0000"
+    _moving_gt(scene)
+    T = np.load(scene / "transforms.npy")
+    np.save(scene / "transforms.npy", gt_io.anchor_to_first(np.concatenate([T[1:], T[-1:]])))
+    report = vs.validate_scene(scene)
+    assert [m.code for m in report.messages if m.severity == vs.WARNING] == ["GT_MISMATCH"]
+
+
+def test_heading_only_disagreement_is_a_mismatch(tmp_path: Path):
+    """A pivot in place with frames off by one: the heading is wrong, the position is not."""
+    from dataset_tools.transforms import euler_matrix
+
+    scene = tmp_path / "0000"
+    _moving_gt(scene)
+    T = np.load(scene / "transforms.npy")
+    T[5:] = T[5:] @ euler_matrix(0.0, 0.0, np.radians(1.0))[None]
+    np.save(scene / "transforms.npy", T)
+    report = vs.validate_scene(scene)
+    assert [m.code for m in report.messages if m.severity == vs.WARNING] == ["GT_MISMATCH"]
+
+
+def test_ground_truth_on_another_clock_is_a_warning(tmp_path: Path):
+    from dataset_tools import gt_io
+
+    scene = tmp_path / "0000"
+    ts, poses = _moving_gt(scene)
+    gt_io.write_trajectory(scene / "odometry.txt", ts + 1000.0, poses)
+    gt_io.write_segments(
+        scene / "odometry_segments.txt", [gt_io.SegmentRow(0, ts[0] + 1000.0, ts[-1] + 1000.0, len(ts), "end_of_run")]
+    )
+    report = vs.validate_scene(scene)
+    assert [m.code for m in report.messages if m.severity == vs.WARNING] == ["GT_NO_OVERLAP"]
+
+
+def test_check_attitude_may_hold_nan_rows_but_must_match_the_frames(scene: Path):
+    att = np.tile(np.eye(3), (4, 1, 1))
+    att[1] = np.nan
+    np.save(scene / "check_attitude.npy", att)
+    report = vs.validate_scene(scene)
+    assert report.status() == "OK", report.messages
+    assert "check_attitude.npy" in report.extras
+
+    att[2, 0, 0] = np.nan  # a partly NaN matrix is not a missing frame
+    np.save(scene / "check_attitude.npy", att[:3])
+    codes = {m.code for m in vs.validate_scene(scene).messages if m.severity == vs.ERROR}
+    assert codes == {"NONFINITE", "FRAME_COUNT"}
+
+    att = np.tile(np.eye(3), (4, 1, 1))
+    att[1] = np.nan  # dropped before the rotation test
+    att[3] *= 2.0
+    np.save(scene / "check_attitude.npy", att)
+    codes = {m.code for m in vs.validate_scene(scene).messages if m.severity == vs.ERROR}
+    assert codes == {"NOT_ROTATION"}

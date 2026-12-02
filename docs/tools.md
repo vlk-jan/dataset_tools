@@ -223,9 +223,21 @@ across images, clouds, timestamps, poses, and gravity alignment, that
 timestamps are monotonic, that a sample of clouds (8 per scene,
 `--sample-clouds N`, `0` skips them) has the expected `(N, 4)` shape and a
 consistent float dtype, that rotation matrices are valid, and that camera
-calibration parameters and extrinsics are reasonable. It also checks
+calibration parameters and extrinsics are reasonable. A scene with images but
+no `T_cam_to_base.txt` is a warning (`NO_CAM_EXTRINSIC`). It also checks
 ground-truth segments, proprioception and GNSS streams, per-frame products,
-and, for a whole root, the manifest and keyframe lists.
+and, for a whole root, the manifest and keyframe lists. `transforms.npy` must
+start at the identity (`ODO_ANCHOR`) and, inside each segment, move as
+`odometry.txt` sampled at `data_ts` does, measured from the segment's first
+frame (`GT_MISMATCH`, above 2 cm + 0.2 % of the distance or 0.2°). This catches
+a frame or clock offset where speed or turn rate changes, and a ground truth
+rotated without its `transforms.npy`. The check holds for roots from the
+current extractor (v2.x), where `transforms.npy` is `odometry.txt` sampled at
+`data_ts`. In v1.x roots `transforms.npy` is the live wheel `/odom`, so every
+scene trips it; such a root lists `["*", "GT_MISMATCH"]` in its
+`validation_expect.json`.
+A segment table with no `data_ts` frame inside any segment is a warning
+(`GT_NO_OVERLAP`): a clock offset or a ground truth from another recording.
 
 Findings are reported at three severity levels:
 

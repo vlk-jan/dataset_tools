@@ -27,6 +27,7 @@ import numpy as np
 
 from dataset_tools import image_format
 from dataset_tools.extract.scene_io import DERIVED_DIRS, source_bag
+from dataset_tools.extract.sync import interpolate_poses
 from dataset_tools.gnss_guard import MAX_SPEED
 from dataset_tools.gt_io import read_segments, read_trajectory
 from dataset_tools.keyframes import LISTS
@@ -56,6 +57,7 @@ OPTIONAL_FILES = (
     "joint_names.txt",
     "gnss_guard.txt",
     "time_align.txt",
+    "check_attitude.npy",
 )
 
 ERROR = "ERROR"
@@ -67,6 +69,12 @@ INFO = "INFO"
 MIN_POINTS, MAX_GAP_S, MAX_SHORT_S, MAX_EXTRINSIC_M = 100, 1.0, 2.0, 0.005
 #: Slack, s, on segment bounds.
 TS_TOL = 1e-6
+#: transforms.npy may differ from odometry.txt sampled at data_ts by GT_MATCH_M + GT_MATCH_FRAC * distance
+#: (motion from the segment's first frame) and by GT_MATCH_DEG in rotation. In roots from the current
+#: extractor (v2.x) transforms.npy is odometry.txt sampled at data_ts, so a clean scene agrees to float
+#: precision. In v1.x roots transforms.npy is the live wheel /odom, so every scene trips it; such a root
+#: downgrades the code in its validation_expect.json.
+GT_MATCH_M, GT_MATCH_FRAC, GT_MATCH_DEG = 0.02, 0.002, 0.2
 
 #: The file a root lists its known findings in.
 EXPECT_FILE = "validation_expect.json"
@@ -196,11 +204,17 @@ def _is_rotation(R: np.ndarray, tol: float = 1e-3) -> bool:
 
 
 def _load_stack(
-    report: SceneReport, scene_dir: Path, name: str, shape: tuple[int, int], counts: dict[str, int]
+    report: SceneReport,
+    scene_dir: Path,
+    name: str,
+    shape: tuple[int, int],
+    counts: dict[str, int],
+    nan_rows: bool = False,
 ) -> np.ndarray | None:
     """``name`` as an ``(N, *shape)`` stack, counted; None when absent, unreadable or misshapen.
 
-    Non-finite values are reported here but the stack is still returned.
+    Non-finite values are reported here but the stack is still returned; with ``nan_rows``,
+    an all-NaN entry (no value for that frame) is allowed.
     """
     path = scene_dir / name
     if not path.is_file():
@@ -214,7 +228,10 @@ def _load_stack(
         report.add(ERROR, "SHAPE", f"{name}: expected (N, {shape[0]}, {shape[1]}), got {stack.shape}")
         return None
     counts[name] = int(stack.shape[0])
-    if not np.all(np.isfinite(stack)):
+    finite = np.isfinite(stack)
+    if nan_rows:
+        finite |= np.isnan(stack).all(axis=(1, 2), keepdims=True)
+    if not np.all(finite):
         report.add(ERROR, "NONFINITE", f"{name}: contains non-finite values")
     return stack
 
@@ -480,9 +497,15 @@ def check_extrinsic(report: SceneReport, path: Path) -> None:
         report.add(ERROR, "EXTRINSIC", f"{path.name}: not a rigid transform")
 
 
-def check_ground_truth(report: SceneReport, scene_dir: Path) -> None:
+def check_ground_truth(
+    report: SceneReport,
+    scene_dir: Path,
+    data_ts: np.ndarray | None = None,
+    transforms: np.ndarray | None = None,
+) -> None:
     """``odometry.txt`` and ``odometry_segments.txt`` agree: counts match, no
-    overlap, each segment starts at identity; poses outside segments are a warning."""
+    overlap, each segment starts at identity; poses outside segments are a warning.
+    With ``data_ts`` and ``transforms``, also :func:`check_gt_alignment`."""
     odometry = scene_dir / "odometry.txt"
     segments = scene_dir / "odometry_segments.txt"
     if not odometry.is_file():
@@ -541,6 +564,54 @@ def check_ground_truth(report: SceneReport, scene_dir: Path) -> None:
     outside = int((~covered).sum())
     if outside:
         report.add(WARNING, "GT_OUTSIDE", f"odometry.txt: {outside} poses lie outside every segment")
+    if (
+        data_ts is not None
+        and transforms is not None
+        and len(data_ts) == len(transforms)
+        and np.isfinite(data_ts).all()
+        and np.isfinite(transforms).all()
+    ):
+        check_gt_alignment(report, ts, poses, rows, data_ts, transforms)
+
+
+def check_gt_alignment(report: SceneReport, ts, poses, rows, data_ts: np.ndarray, transforms: np.ndarray) -> None:
+    """``transforms.npy`` moves as ``odometry.txt`` sampled at ``data_ts`` does, inside each segment.
+
+    Motion is compared from the segment's first frame, not frame to frame: a one-frame offset or a
+    0.8 deg rotation of the GT changes a 7 cm step by millimetres, but motion over metres by centimetres.
+    A clock offset shows only where speed or turn rate changes; at a constant twist it is invisible.
+    """
+    covered = 0
+    for row in rows:
+        frames = np.flatnonzero((data_ts >= row.start_ts) & (data_ts <= row.end_ts))
+        covered += frames.size
+        inside = (ts >= row.start_ts - TS_TOL) & (ts <= row.end_ts + TS_TOL)
+        if frames.size < 2 or inside.sum() < 2:
+            continue
+        sampled, _ = interpolate_poses(data_ts[frames], ts[inside], poses[inside])  # the extractor's own sampler
+        rel_gt = np.linalg.inv(sampled[0]) @ sampled
+        rel_tf = np.linalg.inv(transforms[frames[0]]) @ transforms[frames]
+        err = np.linalg.norm(rel_tf[:, :3, 3] - rel_gt[:, :3, 3], axis=1)
+        cos = (np.einsum("nij,nij->n", rel_tf[:, :3, :3], rel_gt[:, :3, :3]) - 1.0) / 2.0
+        ang = np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))
+        bad = (err > GT_MATCH_M + GT_MATCH_FRAC * np.linalg.norm(rel_gt[:, :3, 3], axis=1)) | (ang > GT_MATCH_DEG)
+        if bad.any():
+            report.add(
+                WARNING,
+                "GT_MISMATCH",
+                f"segment {row.index}: transforms.npy disagrees with odometry.txt at data_ts in {int(bad.sum())} of "
+                f"{frames.size} frames (max {err.max():.3f} m, {ang.max():.2f} deg) -- a frame or clock offset, "
+                "a GT rotated after transforms.npy was written, or a root whose transforms.npy is another "
+                "odometry source (v1.x: live wheel /odom)",
+                data_ts[frames[bad][0]] - data_ts[0],
+                data_ts[frames[bad][-1]] - data_ts[0],
+            )
+    if rows and not covered:
+        report.add(
+            WARNING,
+            "GT_NO_OVERLAP",
+            "no data_ts frame lies inside any odometry segment -- a clock offset or a GT from another recording",
+        )
 
 
 def check_gps(report: SceneReport, scene_dir: Path, data_ts: np.ndarray | None) -> None:
@@ -658,12 +729,22 @@ def validate_scene(
             report.add(ERROR, "NOT_ROTATION", "transforms.npy: rotation blocks are not orthonormal")
         if not np.allclose(transforms[:, 3, :], [0.0, 0.0, 0.0, 1.0], atol=1e-6):
             report.add(ERROR, "NOT_ROTATION", "transforms.npy: bottom row is not [0 0 0 1]")
+        if len(transforms) and not np.allclose(transforms[0], np.eye(4), atol=1e-6):
+            report.add(
+                WARNING, "ODO_ANCHOR", "transforms.npy: frame 0 is not the identity (the track is anchored there)"
+            )
 
     gravity = _load_stack(report, scene_dir, "gravity_align.npy", (3, 3), counts)
     if gravity is not None and not np.all(np.isfinite(gravity)):
         gravity = None
     elif gravity is not None and not _is_rotation(gravity):
         report.add(ERROR, "NOT_ROTATION", "gravity_align.npy: not a stack of rotation matrices")
+
+    attitude = _load_stack(report, scene_dir, "check_attitude.npy", (3, 3), counts, nan_rows=True)
+    if attitude is not None:
+        attitude = attitude[np.isfinite(attitude).all(axis=(1, 2))]
+        if not _is_rotation(attitude):
+            report.add(ERROR, "NOT_ROTATION", "check_attitude.npy: not a stack of rotation matrices")
 
     path = scene_dir / "camera_intrinsics.txt"
     if path.is_file():
@@ -678,9 +759,11 @@ def validate_scene(
 
     if (scene_dir / "T_cam_to_base.txt").is_file():
         check_extrinsic(report, scene_dir / "T_cam_to_base.txt")
+    elif counts.get("images"):
+        report.add(WARNING, "NO_CAM_EXTRINSIC", "images/ without T_cam_to_base.txt (no camera->base TF in the bag)")
 
     check_gps(report, scene_dir, timestamps.get("data_ts.txt"))
-    check_ground_truth(report, scene_dir)
+    check_ground_truth(report, scene_dir, timestamps.get("data_ts.txt"), transforms)
     check_proprio(report, scene_dir, timestamps.get("data_ts.txt"))
     if "data_ts.txt" in timestamps and np.isfinite(timestamps["data_ts.txt"]).all():
         check_frame_gaps(report, timestamps["data_ts.txt"])
