@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dataset_tools import image_format, tf_pins
+from dataset_tools.gt_io import _replace_atomically
 
 LOG = logging.getLogger("helhest.extract")
 
@@ -224,10 +225,10 @@ def merge_scenes_csv(output_dir: Path) -> Path:
     """Rewrite ``<output_dir>/scenes.csv`` from the finished scenes on disk."""
     rows = [row for row in map(_scene_row, image_format.scenes(output_dir)) if row is not None]
     csv_path = output_dir / SCENES_CSV
-    with csv_path.open("w", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["scene", "bag", "start_time", "frames"])
-        writer.writerows(rows)
+    # os.replace swaps a symlinked scenes.csv for a file of this root instead of writing into the linked one.
+    _replace_atomically(
+        csv_path, lambda fh: csv.writer(fh).writerows([["scene", "bag", "start_time", "frames"], *rows])
+    )
     return csv_path
 
 

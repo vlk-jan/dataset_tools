@@ -151,6 +151,22 @@ def test_merge_scenes_csv_ignores_non_scene_entries(tmp_path: Path):
     assert rows == ["scene,bag,start_time,frames", "0000,synthetic_bag,1700000000.000000,4"]
 
 
+def test_merge_scenes_csv_replaces_a_linked_scenes_csv_instead_of_writing_through_it(tmp_path: Path):
+    """Link roots share an older release's scenes.csv; rewriting it must not change that release."""
+    old = tmp_path / "old" / SCENES_CSV
+    old.parent.mkdir()
+    old.write_text("scene,bag,start_time,frames\n0000,old_bag,1.000000,1\n0001,old_bag,2.000000,1\n")
+    before = old.read_text()
+    root = tmp_path / "new"
+    write_scene(root / "0000", frames=4, start_time=1_700_000_000.0)
+    (root / SCENES_CSV).symlink_to(old)
+
+    rows = merge_scenes_csv(root).read_text().splitlines()
+    assert old.read_text() == before
+    assert not (root / SCENES_CSV).is_symlink()
+    assert rows == ["scene,bag,start_time,frames", "0000,synthetic_bag,1700000000.000000,4"]
+
+
 # -------------------------------------------------------------------- CLI
 def test_cli_takes_explicit_topics_and_an_extrinsic():
     args = build_parser().parse_args(
