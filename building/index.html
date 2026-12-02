@@ -830,12 +830,20 @@ earlier release's scenes is submitted with the range of its new rows only.</p>
 <ol>
 <li>copies its bag with <code>rsync</code> from <code>subtdata</code> to node-local scratch;</li>
 <li>runs <code>helhest-extract</code> on it, with the row's <code>extract_args</code>;</li>
-<li>runs <code>helhest-odom-frame measure</code>, then <code>apply</code> if the measurement succeeded
-   (a scene it cannot measure keeps the Odin1's own odometry and gravity alignment,
-   with a warning);</li>
+<li>runs <code>helhest-odom-frame measure</code>, then <code>apply</code> if the measurement succeeded.
+   A scene with too little travel to measure (<code>measure</code> exits 3) keeps the
+   Odin1's own odometry and gravity alignment, with a warning; any other
+   failure of <code>measure</code> (a crash, open3d not loading) stops the task;</li>
 <li>runs <code>helhest-heightmap</code> with <code>HM_ARGS</code>;</li>
 <li>validates the scene, moves it into <code>&lt;root&gt;/&lt;scene&gt;/</code>, and writes the report
-   to <code>&lt;root&gt;/.validation/&lt;scene&gt;.csv</code>.</li>
+   to <code>&lt;root&gt;/.validation/&lt;scene&gt;.csv</code>. A scene already there is replaced
+   whole, except for DRIFT's <code>proprio_labels/</code> and <code>driven_similarity/</code>,
+   which are always kept in the new scene as <code>&lt;name&gt;.stale-YYYYmmdd-HHMMSS</code>
+   only, even when <code>data_ts.txt</code> is unchanged: the task has just rebuilt the
+   odometry rotation, <code>gravity_align.npy</code> and the height maps they were
+   computed from. Earlier <code>*.stale-*</code> copies of them come along. A symlink
+   (the whole old scene, or one of those directories) is not carried: only
+   the link is removed, and the release it points into keeps its files.</li>
 </ol>
 <p>A task skips a scene whose <code>source_bag.txt</code> already names the same bag, so
 resubmitting the same range resumes. The job checks only that file, not the
@@ -861,7 +869,7 @@ published unless
 </tr>
 <tr>
 <td>12</td>
-<td>publishing the scene</td>
+<td>publishing the scene, or <code>&lt;root&gt;/.&lt;scene&gt;.old</code> left by an interrupted publish (recover DRIFT's directories from it by hand, remove it, resubmit)</td>
 </tr>
 <tr>
 <td>13</td>
@@ -873,7 +881,7 @@ published unless
 </tr>
 <tr>
 <td>15</td>
-<td>the odometry-frame rotation (<code>apply</code>)</td>
+<td>the odometry-frame rotation (<code>measure</code> failing other than with too little travel, or <code>apply</code>)</td>
 </tr>
 <tr>
 <td>16</td>
@@ -913,25 +921,36 @@ number and that row's <code>extract_args</code> (bags fetched into one local dir
 </span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>helhest-validate<span class="w">  </span>&lt;root&gt;<span class="w"> </span>--csv<span class="w"> </span>&lt;root&gt;/validation.csv
 </span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>.venv/bin/python<span class="w"> </span>scripts/make_atlas.py<span class="w"> </span>&lt;root&gt;<span class="w"> </span>--bags<span class="w"> </span>docs/v2_4_bags.csv
 </span></code></pre></div>
-<p>Run <code>helhest-odom-frame</code> before <code>helhest-heightmap</code>, because <code>apply</code> rotates
+<p><code>measure</code> skips a scene with too little travel (printing it) and then exits 3;
+<code>apply</code> skips every scene missing from <code>fits.json</code>, which keeps its own odometry.
+Run <code>helhest-odom-frame</code> before <code>helhest-heightmap</code>, because <code>apply</code> rotates
 <code>gravity_align.npy</code>, which the height maps are levelled with; if odom-frame is
 re-run on a scene that already has maps, rebuild them with <code>--overwrite</code>.</p>
 <h2 id="rebuilding-only-the-height-maps">Rebuilding only the height maps<a class="headerlink" href="#rebuilding-only-the-height-maps" title="Permanent link">&para;</a></h2>
 <p>After a root's clouds or <code>gravity_align.npy</code> change:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nv">HM_ARGS</span><span class="o">=</span><span class="s2">"--set statistic=p90 --set tie_jitter=none"</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">0</span>-35<span class="w"> </span>slurm/heightmaps.batch<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_4<span class="w">   </span><span class="c1"># array index = scene</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>helhest-heightmap<span class="w"> </span>&lt;root&gt;<span class="w"> </span>--scenes<span class="w"> </span><span class="m">0003</span><span class="w"> </span>--overwrite<span class="w">                            </span><span class="c1"># or by hand</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nv">VERIFY</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">0</span>-35<span class="w"> </span>slurm/heightmaps.batch<span class="w"> </span>&lt;root&gt;<span class="w">                 </span><span class="c1"># array index = scene</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nv">RESETTINGS</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="nv">VERIFY</span><span class="o">=</span><span class="m">0</span><span class="w"> </span><span class="nv">HM_ARGS</span><span class="o">=</span><span class="s2">"--set statistic=p90 --set tie_jitter=none"</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">    </span>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">0</span>-35<span class="w"> </span>slurm/heightmaps.batch<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_4<span class="w">   </span><span class="c1"># v2.4 root</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>helhest-heightmap<span class="w"> </span>&lt;root&gt;<span class="w"> </span>--scenes<span class="w"> </span><span class="m">0003</span><span class="w"> </span>--overwrite<span class="w">                         </span><span class="c1"># or by hand</span>
 </span></code></pre></div>
-<p>The batch job first checks a sample of the existing maps against a rebuild
-(<code>VERIFY=0</code> skips this) and passes <code>HM_ARGS</code> through to <code>helhest-heightmap</code>.
-The tool's defaults are not the settings v2.4 was built with; v2.4's maps use
-<code>statistic=p90</code> and no tie jitter, so pass
-<code>HM_ARGS="--set statistic=p90 --set tie_jitter=none"</code> to the batch job and
-<code>--set statistic=p90 --set tie_jitter=none</code> by hand. Each scene's
-<code>height_maps.json</code> records the settings it was built with. <code>--scenes</code> takes
-comma-separated scene directory names, e.g. <code>0003,0004</code>. The tool will not
-write through a scene whose height maps are linked from another root; build them
-in the root that owns them.</p>
+<p>By default (<code>VERIFY=1</code>) the batch job first rebuilds a sample of the existing
+maps from the scene's current inputs and refuses to write unless they match.
+That check is for rebuilding with unchanged clouds and <code>gravity_align.npy</code>
+(new code, or the same settings again); after the inputs changed the old maps
+cannot match, so pass <code>VERIFY=0</code> as above. The job passes <code>HM_ARGS</code> through
+to <code>helhest-heightmap</code> and refuses settings other than those in the scene's
+<code>height_maps.json</code>, like the tool without <code>--overwrite</code>; <code>RESETTINGS=1</code>
+rebuilds at the new settings. The v2.3 and v2.4 roots have no per-scene
+<code>height_maps.json</code> (their settings are only in the root's <code>manifest.json</code>), so
+a scene with <code>height_maps/</code> and no <code>height_maps.json</code> is refused unless
+<code>RESETTINGS=1</code>, with <code>HM_ARGS</code> set to the settings it should have: v2.4's maps
+use <code>statistic=p90</code> and no tie jitter, not the tool's defaults (by hand, pass
+the same <code>--set</code> options). Such a scene is checked at those settings, so moving
+it to other settings (e.g. v2.4 to v2.5's) also needs <code>VERIFY=0</code>.
+<code>--scenes</code> takes comma-separated scene directory names, e.g. <code>0003,0004</code>. The
+job refuses a scene that is a symlink or whose height map files are; the tool
+will not write through height maps linked from another root, so build them in
+the root that owns them.</p>
 
 
 

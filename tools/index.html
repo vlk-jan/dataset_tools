@@ -965,7 +965,8 @@ arguments are:</p>
 neighbour on their header timestamps, and unpaired frames are dropped. Each
 lidar sweep that carries per-point times and is bracketed by odometry is
 deskewed to its frame's instant; other sweeps are written as recorded and
-counted in <code>extract_meta.json</code>. Odometry is interpolated onto each frame. With
+counted in <code>extract_meta.json</code>, except a sweep across an odometry teleport,
+whose frame is dropped. Odometry is interpolated onto each frame. With
 <code>--time_align auto</code>, the publish latency is then measured from the written
 clouds and subtracted from the frame clock. See <a href="../dataset/#timing">Timing in the dataset
 layout</a> for clock details.</p>
@@ -978,8 +979,9 @@ prevent indexing conflicts from an altered bag list.</p>
 <p><strong>Failures.</strong> If a bag fails, its traceback is logged and the run continues
 with remaining bags. The summary at the end lists every failed and empty scene,
 and the command exits with code <code>1</code> if any bag failed. It exits with <code>2</code> when
-no bag is found, <code>--scenes</code> selects none, or an existing scene holds a
-different bag.</p>
+no bag is found, <code>--scenes</code> selects none, an existing scene holds a
+different bag, or a scene to extract (or its <code>images/</code> or <code>clouds/</code>) is a
+symlink into another root.</p>
 <h3 id="main-options">Main options<a class="headerlink" href="#main-options" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -1031,7 +1033,7 @@ different bag.</p>
 </tr>
 <tr>
 <td><code>--check_odom TOPIC</code></td>
-<td>Reference odometry stream compared against primary odometry in <code>pose_check.txt</code> (default: <code>/fixposition/odometry_enu</code>; <code>off</code> skips)</td>
+<td>Reference odometry stream compared against primary odometry in <code>pose_check.txt</code>; its attitude goes to <code>check_attitude.npy</code> unless it is also <code>--imu</code> (default: <code>/fixposition/odometry_enu</code>; <code>off</code> skips)</td>
 </tr>
 <tr>
 <td><code>--gnss_guard auto/on/off</code></td>
@@ -1118,7 +1120,12 @@ the keyframe lists.</p>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>helhest-odom-frame<span class="w"> </span>apply<span class="w">   </span>&lt;root&gt;<span class="w"> </span>--fits<span class="w"> </span>fits.json
 </span></code></pre></div>
 <p>The result is recorded in each scene's <code>odom_frame.txt</code>. Re-extracting a scene
-removes this file, so rerun <code>measure</code> and <code>apply</code> afterwards.</p>
+with ground truth removes this file along with <code>odometry.txt</code>, so rerun
+<code>measure</code> and <code>apply</code> afterwards. A re-extraction that would keep the rotated
+<code>odometry.txt</code> (<code>--gt off</code>, a <code>--odom</code> that is not ground truth, or a <code>--odom</code>
+topic the bag lacks or has no messages on) is refused before anything is
+cleared: re-extract with <code>--gt on</code> and an <code>--odom</code> topic in the bag, or remove
+<code>odometry.txt</code>, <code>odometry_segments.txt</code> and <code>odom_frame.txt</code> first.</p>
 <h2 id="helhest-heightmap">helhest-heightmap<a class="headerlink" href="#helhest-heightmap" title="Permanent link">&para;</a></h2>
 <p>Builds a height map and validity mask for each frame. The cloud is levelled
 using <code>gravity_align.npy</code> and binned onto a 128 x 128 grid of 0.1 m cells around
@@ -1174,9 +1181,21 @@ across images, clouds, timestamps, poses, and gravity alignment, that
 timestamps are monotonic, that a sample of clouds (8 per scene,
 <code>--sample-clouds N</code>, <code>0</code> skips them) has the expected <code>(N, 4)</code> shape and a
 consistent float dtype, that rotation matrices are valid, and that camera
-calibration parameters and extrinsics are reasonable. It also checks
+calibration parameters and extrinsics are reasonable. A scene with images but
+no <code>T_cam_to_base.txt</code> is a warning (<code>NO_CAM_EXTRINSIC</code>). It also checks
 ground-truth segments, proprioception and GNSS streams, per-frame products,
-and, for a whole root, the manifest and keyframe lists.</p>
+and, for a whole root, the manifest and keyframe lists. <code>transforms.npy</code> must
+start at the identity (<code>ODO_ANCHOR</code>) and, inside each segment, move as
+<code>odometry.txt</code> sampled at <code>data_ts</code> does, measured from the segment's first
+frame (<code>GT_MISMATCH</code>, above 2 cm + 0.2 % of the distance or 0.2°). This catches
+a frame or clock offset where speed or turn rate changes, and a ground truth
+rotated without its <code>transforms.npy</code>. The check holds for roots from the
+current extractor (v2.x), where <code>transforms.npy</code> is <code>odometry.txt</code> sampled at
+<code>data_ts</code>. In v1.x roots <code>transforms.npy</code> is the live wheel <code>/odom</code>, so every
+scene trips it; such a root lists <code>["*", "GT_MISMATCH"]</code> in its
+<code>validation_expect.json</code>.
+A segment table with no <code>data_ts</code> frame inside any segment is a warning
+(<code>GT_NO_OVERLAP</code>): a clock offset or a ground truth from another recording.</p>
 <p>Findings are reported at three severity levels:</p>
 <ul>
 <li><strong><code>ERROR</code></strong>: Structural defects. Exit code <code>1</code>.</li>
@@ -1220,7 +1239,8 @@ with the declaration.</p>
 usable header stamp keep their bag receive time. The extractor already sorts
 timestamps before pairing frames, so this tool is rarely needed. The entire bag
 is loaded into memory during sorting. An existing output is refused unless
-<code>--overwrite</code> is passed.</p>
+<code>--overwrite</code> is passed. A sort that fails or is interrupted removes its
+partial output.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>helhest-sort-bag<span class="w"> </span>&lt;input-bag&gt;<span class="w"> </span>&lt;output-bag&gt;<span class="w"> </span><span class="o">[</span>--overwrite<span class="o">]</span>
 </span></code></pre></div>
 
