@@ -18,7 +18,7 @@ from dataset_tools.extract.gps import gps_row, pick_gps_topic
 from dataset_tools.extract.pointcloud import header_stamp_from_cdr
 from dataset_tools.extract.scene_io import TIME_ALIGN_FILE, scene_frame_counts, scene_is_complete
 from dataset_tools.gt_io import read_trajectory
-from dataset_tools.transforms import euler_matrix, header_stamp
+from dataset_tools.transforms import euler_matrix, header_stamp, mat_to_quat
 from dataset_tools.validate_scene import validate_scene
 
 TS = get_typestore(Stores.ROS2_JAZZY)
@@ -99,7 +99,7 @@ def _camera_info_msg(t: float, frame: str = "cam_optical"):
     )
 
 
-def _odom_msg(t: float, x: float, yaw: float = 0.0):
+def _odom_msg(t: float, x: float, yaw: float = 0.0, child: str = "base_link"):
     pose = _t("geometry_msgs/msg/Pose")(
         position=_t("geometry_msgs/msg/Point")(x=x, y=0.0, z=0.0),
         orientation=_quat(z=math.sin(yaw / 2), w=math.cos(yaw / 2)),
@@ -107,7 +107,7 @@ def _odom_msg(t: float, x: float, yaw: float = 0.0):
     twist = _t("geometry_msgs/msg/Twist")(linear=_vec(), angular=_vec())
     return _t("nav_msgs/msg/Odometry")(
         header=_header(t, "odom"),
-        child_frame_id="base_link",
+        child_frame_id=child,
         pose=_t("geometry_msgs/msg/PoseWithCovariance")(pose=pose, covariance=np.zeros(36)),
         twist=_t("geometry_msgs/msg/TwistWithCovariance")(twist=twist, covariance=np.zeros(36)),
     )
@@ -209,6 +209,8 @@ def write_bag(
     yaw_rate: float = 0.0,
     sweep_s: float = 0.0,
     republish_odom: set[int] = frozenset(),
+    check_pitch: float | None = None,
+    check_child: str = "base_link",
 ) -> Path:
     """A bag with everything the extractor reads, ``frames`` lidar sweeps long.
 
@@ -219,7 +221,10 @@ def write_bag(
     ``yaw_rate`` (rad/s) turns the robot; ``sweep_s`` makes each cloud a raw
     bottom-to-top sweep of :data:`WALL` with per-point ``offset_time``.
     ``republish_odom``: sweeps whose odometry stamp is published twice, a wild
-    pose first and the right one after it.
+    pose first and the right one after it. ``check_pitch``: a
+    /fixposition/odometry_enu stream pitched by that much (and yawed 0.7 rad),
+    which relocalises 50 m between sweeps 9 and 10 and ends 5 sweeps early;
+    ``check_child`` is its child frame.
     """
     with Writer(bag_dir, version=8) as writer:
         conns = {
@@ -239,6 +244,10 @@ def write_bag(
                 ("/tf_static", "tf2_msgs/msg/TFMessage"),
             )
         }
+        if check_pitch is not None:
+            conns["/fixposition/odometry_enu"] = writer.add_connection(
+                "/fixposition/odometry_enu", "nav_msgs/msg/Odometry", typestore=TS
+            )
 
         def put(topic, t, msg):
             writer.write(conns[topic], int(t * 1e9), TS.serialize_cdr(msg, conns[topic].msgtype))
@@ -272,6 +281,11 @@ def write_bag(
             # The IMU at 100 Hz when there is a sweep to deskew, so its gyro covers it.
             for i in range(10 if sweep_s > 0 else 1):
                 put("/imu", t + 0.01 * i, _imu_msg(t + 0.01 * i, math.radians(10.0), yaw_rate))
+            if check_pitch is not None and k < frames - 5:
+                check = _odom_msg(t, 0.1 * k + (50.0 if k >= 10 else 0.0), child=check_child)
+                w, x, y, z = mat_to_quat(euler_matrix(0.0, check_pitch, 0.7)[:3, :3])
+                check.pose.pose.orientation = _quat(x, y, z, w)
+                put("/fixposition/odometry_enu", t, check)
             put("/joint_states", t, _joint_msg(0.1 * k if k < boot_joints else t, k))
             put("/cmd_vel", t, _t("geometry_msgs/msg/Twist")(linear=_vec(x=0.4), angular=_vec(z=0.1)))
             # A short eastward track; the last fix declares an unknown
@@ -921,3 +935,166 @@ def test_the_gyro_refines_the_sweep_and_the_odometry_is_checked(tmp_path: Path):
     flags = [*COMMON, "--gt", "on", "--time_align", "off", "--check_odom", "/fixposition/odometry_llh"]
     assert main([str(tmp_path / "bags2"), str(out2), *flags]) == 0  # a NavSatFix: no pose, check silently absent
     assert not (out2 / "0000" / "pose_check.txt").exists()
+
+
+def test_a_sweep_across_a_pose_teleport_drops_its_frame(tmp_path: Path):
+    """Lerping across a relocalisation would smear the cloud by the jump; the frame goes,
+    and every per-frame output closes up behind it."""
+    write_bag(tmp_path / "bags" / "bag_a", frames=40, sweep_s=0.067, reset_from=20)
+    flags = [*COMMON, "--gt", "on", "--time_align", "off"]
+    out = tmp_path / "out"
+    assert main([str(tmp_path / "bags"), str(out), *flags]) == 0
+    scene = out / "0000"
+    raw = tmp_path / "raw"
+    assert main([str(tmp_path / "bags"), str(raw), *flags, "--deskew", "off"]) == 0
+    all_ts = np.loadtxt(raw / "0000" / "data_ts.txt")
+
+    frame_ts = np.loadtxt(scene / "data_ts.txt")
+    assert len(frame_ts) == len(all_ts) - 1
+    assert np.abs(frame_ts - all_ts[19]).min() > 0.05  # sweep 19 runs into the 900 m jump at sweep 20
+    assert scene_is_complete(scene)
+    # Two GT segments: the check must re-anchor transforms.npy at segment 2's first frame.
+    assert "GT_MISMATCH" not in {m.code for m in validate_scene(scene).messages}
+    assert len(np.load(scene / "transforms.npy")) == len(np.load(scene / "gravity_align.npy")) == len(frame_ts)
+    # The clouds closed up: frame 19 now holds sweep 20, straight.
+    assert np.ptp(np.load(scene / "clouds" / "00019.npy")[:, 0]) < 0.1
+    meta = json.loads((scene / "extract_meta.json").read_text())
+    assert meta["frames"]["deskew"]["teleport"] == 1
+    assert meta["frames"]["written"] == len(frame_ts)
+
+
+def test_a_re_extraction_that_would_keep_a_rotated_odometry_is_refused(bags: Path, tmp_path: Path):
+    """odom_frame.txt says odometry.txt is rotated; a run that does not rewrite it would
+    delete that record and rewrite transforms/gravity unrotated beside it."""
+    out = tmp_path / "out"
+    assert main([str(bags), str(out), *COMMON, "--gt", "on"]) == 0
+    scene = out / "0000"
+    (scene / "odom_frame.txt").write_text("# applied\n")
+    odometry = (scene / "odometry.txt").read_bytes()
+    assert main([str(bags), str(out), *COMMON, "--gt", "off", "--overwrite"]) == 1
+    assert (scene / "odom_frame.txt").is_file() and (scene / "odometry.txt").read_bytes() == odometry
+    assert scene_is_complete(scene)  # nothing was cleared
+    # --gt on with an --odom topic the bag lacks writes no ground truth either.
+    gravity = (scene / "gravity_align.npy").read_bytes()
+    assert main([str(bags), str(out), *COMMON, "--gt", "on", "--odom", "/odom_typo", "--overwrite"]) == 1
+    assert (scene / "odom_frame.txt").is_file() and (scene / "odometry.txt").read_bytes() == odometry
+    assert scene_is_complete(scene) and (scene / "gravity_align.npy").read_bytes() == gravity
+    # Rewriting the ground truth too is a clean re-extraction.
+    assert main([str(bags), str(out), *COMMON, "--gt", "on", "--overwrite"]) == 0
+    assert not (scene / "odom_frame.txt").exists()
+
+
+def test_removing_the_rotated_odometry_lifts_the_refusal(bags: Path, tmp_path: Path):
+    """The refusal's remedy works: without odometry.txt nothing rotated is left, and the
+    stale record goes with the run."""
+    out = tmp_path / "out"
+    assert main([str(bags), str(out), *COMMON, "--gt", "on"]) == 0
+    scene = out / "0000"
+    (scene / "odom_frame.txt").write_text("# applied\n")
+    for name in ("odometry.txt", "odometry_segments.txt"):
+        (scene / name).unlink()
+    assert main([str(bags), str(out), *COMMON, "--gt", "off", "--overwrite"]) == 0
+    assert scene_is_complete(scene) and not (scene / "odom_frame.txt").exists()
+
+
+def test_a_run_that_died_after_writing_its_clock_does_not_vouch_for_old_maps(bags: Path, tmp_path: Path, monkeypatch):
+    """Maps built on clock A; a run on clock B dies after data_ts.txt; a rerun on B must
+    not read the dead run's clock as the one the maps were built on."""
+    from dataset_tools.extract import scene as scene_mod
+
+    out = tmp_path / "out"
+    flags = [str(bags), str(out), *COMMON, "--gt", "on", "--overwrite"]
+    assert main([*flags, "--time_align", "off"]) == 0
+    scene = out / "0000"
+    (scene / "height_maps").mkdir()
+
+    def die(*a, **k):
+        raise RuntimeError("killed after data_ts.txt")
+
+    monkeypatch.setattr(scene_mod, "write_ground_truth", die)
+    assert main([*flags, "--time_align", "0.05"]) == 1
+    monkeypatch.undo()
+    assert main([*flags, "--time_align", "0.05"]) == 0
+    assert not (scene / "height_maps").exists()
+    assert len(list(scene.glob("height_maps.stale-*"))) == 1
+
+
+def test_an_explicit_gps_topic_missing_from_the_bag_is_no_evidence_of_a_lost_fix():
+    """A real 4 s stop freezes the position; only a fix topic that publishes nothing under
+    it may corroborate a fabricated span, not one the bag does not carry at all."""
+    from types import SimpleNamespace
+
+    from dataset_tools.extract.scene import _Pass1, _select_frames
+
+    ts = T0 + 0.1 * np.arange(200)
+    x = np.clip(ts - T0, None, 8.0) + np.clip(ts - T0 - 12.0, 0.0, None)  # stopped from 8 to 12 s
+
+    def pass1(stamps):
+        p1 = _Pass1(gps_topic="/gps/fix")
+        p1.cam_ts, p1.lidar_ts = list(ts + 0.03), list(ts)
+        p1.odom = [
+            (t, np.array([[1, 0, 0, v], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1.0]]))
+            for t, v in zip(ts, x, strict=True)
+        ]
+        p1.stamps.update(stamps)
+        return p1
+
+    args = SimpleNamespace(max_sync_dt=0.1, gnss_guard="on", odom="/odom", trim_idle=None, time_align="off")
+    absent = _select_frames(pass1({}), args, "bag")
+    assert len(absent[2]) == 200 and absent[3].clean
+    silent = _select_frames(pass1({"/gps/fix": [T0]}), args, "bag")  # on the bag, no usable fix
+    assert len(silent[2]) < 200
+
+
+def test_extraction_refuses_to_write_through_a_linked_scene(bags: Path, tmp_path: Path):
+    """A linked scene, or its images/ or clouds/, belongs to an older root."""
+    old = tmp_path / "old"
+    assert main([str(bags), str(old), *COMMON]) == 0
+    before = (old / "0000" / "data_ts.txt").stat().st_mtime_ns
+
+    whole = tmp_path / "whole"
+    whole.mkdir()
+    (whole / "0000").symlink_to(old / "0000")
+    assert main([str(bags), str(whole), *COMMON, "--overwrite", "--time_align", "0.05"]) == 2
+
+    parts = tmp_path / "parts" / "0000"
+    parts.mkdir(parents=True)
+    (parts / "images").symlink_to(old / "0000" / "images")
+    assert main([str(bags), str(parts.parent), *COMMON, "--overwrite"]) == 2
+
+    assert (old / "0000" / "data_ts.txt").stat().st_mtime_ns == before
+    assert scene_is_complete(old / "0000")
+    # Without --overwrite a complete linked scene is skipped, not refused.
+    assert main([str(bags), str(whole), *COMMON]) == 0
+
+
+def test_the_check_stream_s_attitude_is_written_per_frame(tmp_path: Path):
+    """check_attitude.npy: the --check_odom stream levelled at each frame, NaN where it
+    cannot be interpolated (across its relocalisation, after it ends)."""
+    pitch = math.radians(5.0)
+    write_bag(tmp_path / "bags" / "bag_a", check_pitch=pitch)
+    out = tmp_path / "out"
+    flags = [str(tmp_path / "bags"), str(out), *COMMON, "--time_align", "off"]
+    assert main(flags) == 0
+    scene = out / "0000"
+    attitude = np.load(scene / "check_attitude.npy")
+    assert attitude.shape == (FRAMES, 3, 3) and attitude.dtype == np.float64
+    nan = np.isnan(attitude).any(axis=(1, 2))
+    # Frame 9 (sweep 9 + 15 ms) is bracketed by the jump; from sweep 24 on the stream has ended.
+    assert np.flatnonzero(nan).tolist() == [9, *range(FRAMES - 6, FRAMES)]
+    assert np.allclose(attitude[~nan], euler_matrix(0.0, pitch, 0.0)[:3, :3], atol=1e-9)
+    # Independent of the odometry: gravity_align.npy still holds the /imu's 10 deg roll.
+    assert np.allclose(np.load(scene / "gravity_align.npy")[0], euler_matrix(math.radians(10.0), 0.0, 0.0)[:3, :3])
+    assert json.loads((scene / "extract_meta.json").read_text())["decisions"]["check_attitude"] is True
+
+    # The same stream as --imu would only restate gravity_align.npy: not written, the old one removed.
+    assert main([*flags, "--imu", "/fixposition/odometry_enu", "--overwrite"]) == 0
+    assert not (scene / "check_attitude.npy").exists()
+    assert json.loads((scene / "extract_meta.json").read_text())["decisions"]["check_attitude"] is False
+
+    # A child frame with no TF to base_link: its attitude would carry the sensor's mount tilt.
+    other = tmp_path / "other"
+    write_bag(other / "bag_a", check_pitch=pitch, check_child="fp_unknown")
+    assert main([str(other), str(out), *COMMON, "--time_align", "off", "--overwrite"]) == 0
+    assert not (scene / "check_attitude.npy").exists()
+    assert json.loads((scene / "extract_meta.json").read_text())["decisions"]["check_attitude"] is False

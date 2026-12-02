@@ -31,6 +31,7 @@ from dataset_tools.extract.gps import GPS_MSGTYPE, gps_row, pick_gps_topic
 from dataset_tools.extract.ground_truth import _auto, write_ground_truth
 from dataset_tools.extract.pointcloud import cloud_to_xyzit, header_stamp_from_cdr, valid_returns_mask
 from dataset_tools.extract.scene_io import (
+    CHECK_ATTITUDE_FILE,
     DERIVED_DIRS,
     DERIVED_FILES,
     GNSS_GUARD_FILE,
@@ -124,6 +125,7 @@ class _Pass1:
     #: (ts, pose) of the stream the odometry is checked against (--check_odom), and its child frame.
     check_odom: list = field(default_factory=list)
     check_child: str | None = None
+    check_at_base: bool = False
     joint_states: list = field(default_factory=list)
     joint_setpoints: list = field(default_factory=list)
     cmd_vel: list = field(default_factory=list)
@@ -173,8 +175,21 @@ def process_scene(reader, bag_path: Path, scene_dir: Path, args) -> SceneResult:
             "on" if _auto(args.gnss_guard, args.odom) else "off (--gnss_guard on to force)",
         )
 
+    # odom_frame.txt says odometry.txt is rotated; it goes only with the ground truth (_write_derived).
+    odom_conn = conns.get(args.odom)
+    rewrites_gt = _auto(args.gt, args.odom) and odom_conn is not None and odom_conn.msgcount > 0
+    if (scene_dir / "odom_frame.txt").exists():
+        if (scene_dir / "odometry.txt").exists() and not rewrites_gt:
+            raise ValueError(
+                f"{scene_dir}: odom_frame.txt says odometry.txt is rotated, and this run (--gt {args.gt}, --odom "
+                f"{args.odom}) would keep it next to unrotated transforms; re-extract with ground truth (--gt on "
+                "and an --odom topic in the bag), or remove odometry.txt, odometry_segments.txt and odom_frame.txt"
+            )
+        if not (scene_dir / "odometry.txt").exists():
+            (scene_dir / "odom_frame.txt").unlink()  # nothing rotated is left
     # Extraction starts from scratch; the old clock decides whether derived products still hold.
-    old_clock = _digest(scene_dir / "data_ts.txt")
+    # Only a finished scene's clock: a run that died after writing data_ts.txt left a clock no map was built on.
+    old_clock = _digest(scene_dir / "data_ts.txt") if (scene_dir / SENTINEL_FILE).is_file() else None
     clear_scene_outputs(scene_dir)
 
     p1 = _collect(reader, conns, cam_conn, lidar_conn, args)
@@ -189,7 +204,7 @@ def process_scene(reader, bag_path: Path, scene_dir: Path, args) -> SceneResult:
     (scene_dir / "clouds").mkdir(parents=True, exist_ok=True)
     _write_small_streams(p1, scene_dir, bag)
     tf_graph, T_lidar_to_base = _resolve_frames(reader, lidar_conn, p1, scene_dir, args, bag)
-    _write_frames(
+    keep = _write_frames(
         reader,
         conns,
         cam_conn,
@@ -204,6 +219,9 @@ def process_scene(reader, bag_path: Path, scene_dir: Path, args) -> SceneResult:
         args,
         bag,
     )
+    if not keep.all():
+        _drop_frames(scene_dir, keep)
+        pcd_ts, frame_ts = pcd_ts[keep], frame_ts[keep]
     frame_ts = _write_derived(scene_dir, frame_ts, pcd_ts, p1, guard_verdict, args, bag)
     _set_aside_stale(scene_dir, old_clock, bag)
     _write_meta(scene_dir, reader, bag_path, p1, guard_verdict, len(frame_ts), args)
@@ -386,8 +404,8 @@ def _select_frames(p1: _Pass1, args, bag: str):
     if _auto(args.gnss_guard, args.odom) and p1.odom:
         if args.gnss_guard == "on" or "fixposition" in args.odom:
             # Full guard. Gaps in fix stamps are no-solution periods; a fix topic
-            # with no usable fix is [] (evidence), not None.
-            fix_ts = [float(r[0]) for r in p1.gps_rows] if p1.gps_topic else None
+            # with no usable fix is [] (evidence), not None; a topic absent from the bag is None.
+            fix_ts = [float(r[0]) for r in p1.gps_rows] if p1.gps_topic in p1.stamps else None
             p1.odom, keep, guard_verdict = gnss_guard.guard(p1.odom, frame_ts, fix_ts)
         else:
             # Odin1 fabricates nothing (it jumps, handled by the segment gate): coverage only.
@@ -532,6 +550,7 @@ def _resolve_frames(reader, lidar_conn, p1: _Pass1, scene_dir: Path, args, bag: 
         )
     else:
         p1.check_odom = check
+        p1.check_at_base = True
     return tf_graph, T_lidar_to_base
 
 
@@ -607,8 +626,10 @@ def _write_frames(
     scene_dir,
     args,
     bag: str,
-) -> None:
+) -> np.ndarray:
     """Pass 2: write each frame's image and base-frame cloud, deskewed onto ``frame_ts[k]`` where possible.
+
+    Returns the keep-mask over the frames: False where the sweep straddles a pose teleport.
 
     The bag is read and every per-scene decision made here, in order; decoding
     and writing a frame runs on a thread pool (cv2, the cloudini shim and most
@@ -622,6 +643,7 @@ def _write_frames(
     if gyro is not None:
         gyro.ts = gyro.ts + clock_shift
     sweeps = Counter()
+    teleport = []
     span = 0.0
     shift_cam = args.cam_time_offset
     verified = p1.verified
@@ -641,7 +663,10 @@ def _write_frames(
     def drain(keep: int) -> None:
         nonlocal span
         while len(inflight) > keep:
-            counted, s = inflight.popleft().result()
+            idx, job = inflight.popleft()
+            counted, s = job.result()
+            if "teleport" in counted:
+                teleport.append(idx)
             sweeps.update(counted)
             span = max(span, s)
 
@@ -689,13 +714,19 @@ def _write_frames(
                     job = pool.submit(
                         _write_cloud, msg, t, clock_shift, float(frame_ts[idx]), T_lidar_to_base, track, gyro, path
                     )
-                inflight.append(job)
+                inflight.append((idx, job))
                 drain(2 * workers)  # bounded: a frame in flight holds its decoded message
         finally:
             # An earlier frame's failure outranks whatever stopped the loop.
             drain(0)
 
     _report_deskew(p1, track, sweeps, span, len(valid_pcd_ts), args, bag)
+    keep = np.ones(len(valid_pcd_ts), dtype=bool)
+    if teleport:
+        # Neither deskewable nor a recorded instant the pose can stand behind; see deskew.deskew.
+        LOG.warning("%s: %d frames whose sweep straddles a pose teleport; dropped", bag, len(teleport))
+        keep[teleport] = False
+    return keep
 
 
 def _report_deskew(p1: _Pass1, track, sweeps: Counter, span: float, clouds: int, args, bag: str) -> None:
@@ -767,7 +798,7 @@ def _write_derived(scene_dir: Path, frame_ts, valid_pcd_ts, p1: _Pass1, guard_ve
     # in the bag, or a failure before this point, an existing odometry.txt would be
     # deleted and not replaced.
     if _auto(args.gt, args.odom) and p1.odom:
-        for name in GROUND_TRUTH_FILES:
+        for name in (*GROUND_TRUTH_FILES, "odom_frame.txt"):
             (scene_dir / name).unlink(missing_ok=True)
         if write_ground_truth(p1.odom, scene_dir, spans=guard_verdict.spans if guard_verdict else None):
             LOG.info("%s: ground truth written (odometry.txt + segments)", bag)
@@ -775,7 +806,8 @@ def _write_derived(scene_dir: Path, frame_ts, valid_pcd_ts, p1: _Pass1, guard_ve
             LOG.warning("%s: too few odometry samples for ground truth", bag)
 
     if p1.odom:
-        matched, n_interp = interpolate_poses(frame_ts, *_columns(p1.odom))
+        matched, interpolated = interpolate_poses(frame_ts, *_columns(p1.odom))
+        n_interp = int(interpolated.sum())
         LOG.info(
             "%s: transforms.npy -- %d/%d interpolated, %d fell back to the nearest pose (gap or teleport)",
             bag,
@@ -820,6 +852,15 @@ def _write_derived(scene_dir: Path, frame_ts, valid_pcd_ts, p1: _Pass1, guard_ve
             bag,
             args.imu,
         )
+
+    # An attitude independent of the odometry, for checking it; pointless when it is --imu itself.
+    if p1.check_odom and p1.check_at_base and args.check_odom != args.imu:
+        oriented, ok = interpolate_poses(frame_ts, *_columns(p1.check_odom))
+        attitude = level(oriented[:, :3, :3])
+        # NaN where interpolate_poses fell back to the nearest sample: outside the stream, a hole, a teleport.
+        attitude[~ok] = np.nan
+        np.save(scene_dir / CHECK_ATTITUDE_FILE, attitude)
+        LOG.info("%s: %s from %s, %d/%d frames covered", bag, CHECK_ATTITUDE_FILE, args.check_odom, ok.sum(), len(ok))
     return frame_ts
 
 
@@ -927,6 +968,7 @@ def _write_meta(scene_dir: Path, reader, bag_path: Path, p1: _Pass1, guard_verdi
             "gps_topic": p1.gps_topic,
             "ground_truth": _auto(args.gt, args.odom),
             "gnss_guard": _auto(args.gnss_guard, args.odom),
+            "check_attitude": (scene_dir / CHECK_ATTITUDE_FILE).is_file(),
         },
         "streams": {topic: _coverage(ts, t0) for topic, ts in sorted(p1.stamps.items()) if ts},
         "frames": {**p1.counts, "guard": guard, "written": frames},

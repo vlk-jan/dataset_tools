@@ -30,6 +30,8 @@ TIME_ALIGN_FILE = "time_align.txt"
 GNSS_GUARD_FILE = "gnss_guard.txt"
 POSE_CHECK_FILE = "pose_check.txt"
 META_FILE = "extract_meta.json"
+#: The --check_odom stream's levelled attitude per frame, an independent check of gravity_align.npy.
+CHECK_ATTITUDE_FILE = "check_attitude.npy"
 #: Column order of joint_states.npy / joint_setpoints.npy.
 JOINT_NAMES_FILE = "joint_names.txt"
 SCENE_OUTPUT_FILES = (
@@ -37,6 +39,7 @@ SCENE_OUTPUT_FILES = (
     "pcd_ts.txt",
     "transforms.npy",
     "gravity_align.npy",
+    CHECK_ATTITUDE_FILE,
     "camera_intrinsics.txt",
     "camera_info.yaml",
     "T_cam_to_base.txt",
@@ -51,11 +54,9 @@ SCENE_OUTPUT_FILES = (
     META_FILE,
     JOINT_NAMES_FILE,
     SENTINEL_FILE,
-    # dataset_tools.odom_frame's record: the correction it names went with the
-    # odometry and gravity_align.npy this run rewrites.
-    "odom_frame.txt",
 )
-#: Written only when the odometry source is its own ground truth (``--gt``).
+#: Written only when the odometry source is its own ground truth (``--gt``). dataset_tools.odom_frame's
+#: record, odom_frame.txt, says odometry.txt is rotated, so it is removed only together with these.
 GROUND_TRUTH_FILES = ("odometry.txt", "odometry_segments.txt")
 #: Per-frame products built after extraction; moved aside when the frame clock changes
 #: (``scene._set_aside_stale``).

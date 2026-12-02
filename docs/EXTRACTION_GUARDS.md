@@ -121,3 +121,17 @@ That margin is there because the guard runs before the clock correction. Once
 the clock is final, a frame that still has no pose on either side of it is
 dropped too and the indices close up behind it (`gnss_guard.txt`: "after the
 clock correction").
+
+## Sweeps across a teleport (`--deskew`)
+
+Deskewing moves each return along the pose track between its capture time and
+the frame's instant. When the Odin1 relocalises inside that bracket, the track
+jumps, and interpolating across the jump spreads one static object over its
+whole length: in a synthetic 30 m relocalisation, a wall 5 m ahead came out
+spread from -9.7 m to 19.3 m. `transforms.npy` already refuses such a bracket
+(a step faster than 6 m/s, the ground truth's `teleport` gate) and takes the
+nearest pose. A cloud has no such fallback: as recorded, it mixes poses from
+both sides of the jump. So the frame is dropped, its image and cloud with it,
+and the indices close up as above. The count is `frames.deskew.teleport` in
+`extract_meta.json`; it is one or two frames per relocalisation. Relocalisation
+kinks under 6 m/s are not caught.

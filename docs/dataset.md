@@ -61,6 +61,7 @@ same instant.
 | `pcd_ts.txt` | (F,) | the lidar timestamp, on the same latency-corrected clock |
 | `transforms.npy` | (F, 4, 4) `float64` | base pose per frame relative to frame 0, interpolated from odometry. One track for the whole scene, **not split at segment breaks** (see [Ground truth](#ground-truth)) |
 | `gravity_align.npy` | (F, 3, 3) `float64` | `Ry(pitch) @ Rx(roll)` of the base: applied to a cloud (`pts @ R.T`), it levels the ground. Yaw is omitted |
+| `check_attitude.npy` | (F, 3, 3) `float64` | the same form as `gravity_align.npy`, from the Fixposition INS attitude (`--check_odom`) at `base_link`. Independent of the odometry and of `gravity_align.npy`, and meant as a check on them, not as ground truth; `helhest-odom-frame` does not rotate it. NaN rows where that stream does not bracket the frame within 0.5 s or jumps across it. Written only when the bag has the stream and it is not the `--imu` source |
 
 A frame with too few lidar returns produces no height map. HELHEST v2.4's
 height maps are built with the p90 cell statistic and no tie jitter; each
@@ -108,7 +109,8 @@ first place to look when something in a scene seems wrong.
   (x right, y down, z forward) to `base_link`. The camera is a fisheye
   (equidistant model in `camera_info.yaml`), so undistort before projecting.
 - **Gravity**: `gravity_align.npy` holds the base's roll and pitch per frame.
-  It is the only source of absolute attitude in a scene.
+  It is the scene's absolute attitude; `check_attitude.npy`, where present, is
+  an independent reference to check it against.
 - **Earth**: `gps.npy` is the only georeference. It is intended for mapping and
   comparison, not ground truth.
 
@@ -152,7 +154,10 @@ cover are dropped by default (`--gnss_guard`).
   67 ms. Every return is moved to where the robot was at `data_ts`, using the
   odometry and the IMU, so a cloud is a snapshot at the exact instant of its
   camera image. Sweeps without per-point times or odometry around them are
-  written as recorded and counted in `extract_meta.json`.
+  written as recorded and counted in `extract_meta.json`. A sweep whose span
+  holds a teleport (a pose jump faster than 6 m/s) can be neither deskewed nor
+  trusted as recorded, so its frame is dropped, counted under
+  `frames.deskew.teleport`.
 
 Full-rate streams (`odometry.txt` within its segments, `joint_states.npy`,
 `gps.npy`, ...) carry their own timestamps on the same Unix clock.

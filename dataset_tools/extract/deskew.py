@@ -9,7 +9,8 @@ carried from the pose at its capture time to the pose at the reference instant::
 with poses interpolated from the ground truth (rotation optionally from the gyro,
 :class:`GyroTrack`). Points must already be in ``base_link``. Offsets are binned
 to :data:`BIN_S` so poses are looked up once per bin. Sweeps that are already an
-instant, or that the pose stream does not bracket, are left as recorded.
+instant, or that the pose stream does not bracket, are left as recorded; a sweep
+whose bracket holds a teleport is reported, for the extractor to drop the frame.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from dataset_tools.gnss_guard import teleport_edges
 from dataset_tools.time_align import PoseTrack
 from dataset_tools.transforms import rotation_angle_deg
 
@@ -42,8 +44,8 @@ def deskew(
 ) -> tuple[np.ndarray, str, str | None]:
     """``points`` (N, 3) taken at ``stamp + offsets``, re-expressed at ``t_ref``.
 
-    Returns the points, a status (``deskewed``, ``instant``, ``no_pose``, ``empty``;
-    points untouched unless ``deskewed``) and the rotation source (``"gyro"``,
+    Returns the points, a status (``deskewed``, ``instant``, ``no_pose``, ``teleport``,
+    ``empty``; points untouched unless ``deskewed``) and the rotation source (``"gyro"``,
     ``"slerp"``, or None when nothing moved).
     """
     pts = np.asarray(points)
@@ -53,12 +55,19 @@ def deskew(
     lo, hi = float(off.min()), float(off.max())
     if hi - lo < BIN_S and abs(stamp - t_ref) < BIN_S:
         return pts, "instant", None
-    if not covered(track.ts, min(t_ref, stamp + lo), max(t_ref, stamp + hi)):
+    t_lo, t_hi = min(t_ref, stamp + lo), max(t_ref, stamp + hi)
+    if not covered(track.ts, t_lo, t_hi):
         return pts, "no_pose", None
+    # A jump inside the bracket (the Odin1 relocalising) would be lerped across, smearing the cloud.
+    i0 = int(np.searchsorted(track.ts, t_lo, side="right")) - 1
+    i1 = int(np.searchsorted(track.ts, t_hi, side="left"))
+    if teleport_edges(track.ts[i0 : i1 + 1], track.poses[i0 : i1 + 1, :3, 3]).size:
+        return pts, "teleport", None
 
     bins = np.round((stamp - t_ref + off) / BIN_S).astype(np.int64)
     uniq, inv = np.unique(bins, return_inverse=True)
-    times = t_ref + uniq * BIN_S
+    # Clipped to the sweep: an edge bin rounded past it would look up a pose outside the checked bracket.
+    times = np.clip(t_ref + uniq * BIN_S, stamp + lo, stamp + hi)
     pos_u, rot_u = track.at(times)
     pos_r, rot_r = track.at(np.array([t_ref]))
     R_ref_T = rot_r[0].T

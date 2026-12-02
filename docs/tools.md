@@ -45,7 +45,8 @@ arguments are:
 neighbour on their header timestamps, and unpaired frames are dropped. Each
 lidar sweep that carries per-point times and is bracketed by odometry is
 deskewed to its frame's instant; other sweeps are written as recorded and
-counted in `extract_meta.json`. Odometry is interpolated onto each frame. With
+counted in `extract_meta.json`, except a sweep across an odometry teleport,
+whose frame is dropped. Odometry is interpolated onto each frame. With
 `--time_align auto`, the publish latency is then measured from the written
 clouds and subtracted from the frame clock. See [Timing in the dataset
 layout](dataset.md#timing) for clock details.
@@ -60,8 +61,9 @@ prevent indexing conflicts from an altered bag list.
 **Failures.** If a bag fails, its traceback is logged and the run continues
 with remaining bags. The summary at the end lists every failed and empty scene,
 and the command exits with code `1` if any bag failed. It exits with `2` when
-no bag is found, `--scenes` selects none, or an existing scene holds a
-different bag.
+no bag is found, `--scenes` selects none, an existing scene holds a
+different bag, or a scene to extract (or its `images/` or `clouds/`) is a
+symlink into another root.
 
 ### Main options
 
@@ -77,7 +79,7 @@ different bag.
 | `--deskew auto/off` | Motion-compensate each lidar return to the robot's pose at the frame timestamp, where the sweep has per-point times and odometry covers it (default: `auto`) |
 | `--deskew_imu TOPIC` | IMU topic providing angular velocity for intra-sweep deskewing (default: `/odin1/imu`; `off` interpolates poses instead) |
 | `--imu TOPIC` | Orientation source for `gravity_align.npy` (default: `/odin1/odometry`) |
-| `--check_odom TOPIC` | Reference odometry stream compared against primary odometry in `pose_check.txt` (default: `/fixposition/odometry_enu`; `off` skips) |
+| `--check_odom TOPIC` | Reference odometry stream compared against primary odometry in `pose_check.txt`; its attitude goes to `check_attitude.npy` unless it is also `--imu` (default: `/fixposition/odometry_enu`; `off` skips) |
 | `--gnss_guard auto/on/off` | Drop frames the pose stream does not cover and stretches of transient GNSS/INS reset solutions. `auto` (default) runs the full guard for Fixposition odometry, the coverage-only part for `/odin1/odometry`; recorded in `gnss_guard.txt` |
 | `--trim_idle MAX_S KEEP_S` | Cut every stop (odometry under 0.15 m/s and 5 deg/s) longer than `MAX_S` seconds to its first `KEEP_S` seconds of frames; `odometry.txt` is kept whole (off by default) |
 | `--gps TOPIC` | GNSS fix topic for `gps.npy`; `auto` (default) selects the active `NavSatFix` topic, `off` records none |
@@ -139,7 +141,12 @@ helhest-odom-frame apply   <root> --fits fits.json
 ```
 
 The result is recorded in each scene's `odom_frame.txt`. Re-extracting a scene
-removes this file, so rerun `measure` and `apply` afterwards.
+with ground truth removes this file along with `odometry.txt`, so rerun
+`measure` and `apply` afterwards. A re-extraction that would keep the rotated
+`odometry.txt` (`--gt off`, a `--odom` that is not ground truth, or a `--odom`
+topic the bag lacks or has no messages on) is refused before anything is
+cleared: re-extract with `--gt on` and an `--odom` topic in the bag, or remove
+`odometry.txt`, `odometry_segments.txt` and `odom_frame.txt` first.
 
 ## helhest-heightmap
 

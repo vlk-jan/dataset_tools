@@ -215,3 +215,31 @@ def test_the_gyro_is_rotated_into_the_base_frame():
     assert rotation_angle_deg(Rr[0]) == pytest.approx(np.degrees(0.1), abs=1e-6)
     assert Rr[0][1, 0] > 0  # a positive yaw
     assert deskew.GyroTrack.build([], np.eye(3)) is None
+
+
+def test_a_sweep_across_a_teleport_is_reported_not_smeared():
+    """An 8 m relocalisation between two samples inside the bracket: lerping across it
+    would spread one static point over the jump."""
+    ts = np.arange(0.0, 3.0, 0.07)
+    track = _track(ts, speed=0.5)
+    track.poses[ts >= 1.4, 1, 3] += 8.0
+    pts = np.tile([10.0, 0.0, 0.0], (50, 1))
+    offsets = np.linspace(0.0, 0.067, 50)
+    stamp = 1.4 - 0.05
+    out, status, method = deskew.deskew(pts, offsets, stamp, stamp + 0.033, track)
+    assert status == "teleport" and method is None and out is pts
+    # Away from the jump the same sweep deskews as usual.
+    assert deskew.deskew(pts, offsets, 0.5, 0.533, track)[1] == "deskewed"
+
+
+def test_a_bin_rounded_past_the_sweep_does_not_reach_a_teleport_after_it():
+    """The last return is 0.1 ms before the pose sample at 1.00 and the step after it is a
+    30 m jump; its 1 ms bin would round to 1.0003, inside that step, and smear the point."""
+    ts = np.arange(0.0, 2.0, 0.01)
+    track = _track(ts)
+    track.poses[ts > 1.0 + 1e-9, 1, 3] += 30.0
+    pts = np.tile([10.0, 0.0, 0.0], (68, 1))
+    offsets = np.linspace(0.0, 0.0669, 68)
+    out, status, _ = deskew.deskew(pts, offsets, 1.0 - 0.0669 - 0.0001, 0.9703, track)
+    assert status == "deskewed"
+    assert np.abs(out - pts).max() < 1e-9  # a robot holding still, apart from the jump after the sweep

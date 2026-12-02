@@ -310,6 +310,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             continue
         todo.append((idx, bag))
 
+    # A linked scene belongs to an older root: clearing and writing it would change that root too.
+    linked = [
+        p
+        for idx, _ in todo
+        for p in (output_dir / f"{idx:04d}", output_dir / f"{idx:04d}" / "images", output_dir / f"{idx:04d}" / "clouds")
+        if p.is_symlink()
+    ]
+    if linked:
+        for p in linked:
+            LOG.error("%s -> %s: a symlink", p, p.readlink())
+        LOG.error("extract into the root that owns these scenes, or remove the links first")
+        return 2
+
     LOG.info(
         "%d bag(s) found, %d to extract, %d skipped -> %s",
         len(bags),

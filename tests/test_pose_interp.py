@@ -54,7 +54,7 @@ def test_interpolation_beats_nearest_on_a_ramp():
 
     out, n = interpolate_poses(query, ts, poses)
 
-    assert n == 3
+    assert n.tolist() == [True, True, True]
     assert np.allclose(out[:, 0, 3], query, atol=1e-12)
     for T, q in zip(out, query, strict=True):  # the assert above already pins the lengths
         assert np.allclose(T[:3, :3], euler_matrix(0, 0, q)[:3, :3], atol=1e-9)
@@ -75,7 +75,7 @@ def test_nearest_is_used_across_a_gap():
     ts = np.array([0.0, 0.1, 2.1, 2.2])
     poses = np.array([_pose(x=0.0), _pose(x=0.1), _pose(x=2.1), _pose(x=2.2)])
     out, n = interpolate_poses(np.array([1.0]), ts, poses, max_gap=0.5)
-    assert n == 0
+    assert not n.any()
     assert out[0][0, 3] == pytest.approx(0.1)  # the nearer edge of the hole
 
 
@@ -84,7 +84,7 @@ def test_nearest_is_used_across_a_teleport():
     ts = np.array([0.0, 0.1, 0.2])
     poses = np.array([_pose(x=0.0), _pose(x=0.1), _pose(x=900.0)])
     out, n = interpolate_poses(np.array([0.15]), ts, poses, max_speed=4.0)
-    assert n == 0
+    assert not n.any()
     assert out[0][0, 3] in (pytest.approx(0.1), pytest.approx(900.0))
     assert out[0][0, 3] == pytest.approx(0.1)
 
@@ -93,7 +93,7 @@ def test_queries_outside_the_sample_range_clamp():
     ts = np.array([1.0, 1.1, 1.2])
     poses = np.array([_pose(x=1.0), _pose(x=1.1), _pose(x=1.2)])
     out, n = interpolate_poses(np.array([0.5, 5.0]), ts, poses)
-    assert n == 0
+    assert not n.any()
     assert out[0][0, 3] == pytest.approx(1.0)
     assert out[1][0, 3] == pytest.approx(1.2)
 
@@ -102,5 +102,5 @@ def test_a_single_sample_is_used_everywhere():
     ts = np.array([3.0])
     poses = np.array([_pose(x=7.0)])
     out, n = interpolate_poses(np.array([0.0, 3.0, 9.0]), ts, poses)
-    assert n == 0
+    assert n.tolist() == [False, False, False]
     assert np.allclose(out[:, 0, 3], 7.0)

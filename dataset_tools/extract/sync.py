@@ -23,19 +23,19 @@ def interpolate_poses(
     poses: np.ndarray,
     max_gap: float = gnss_guard.SUPPORT_GAP,
     max_speed: float = gnss_guard.MAX_SPEED,
-) -> tuple[np.ndarray, int]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Pose at each query time: linear in translation, SLERP in rotation.
 
     Falls back to the nearest sample outside the range, across gaps over
     ``max_gap``, or across a bracket faster than ``max_speed`` (a teleport).
-    Returns the poses and how many were interpolated.
+    Returns the poses and a bool mask of the ones interpolated.
     """
     query = np.asarray(query_ts, dtype=float)
     ts = np.asarray(sample_ts, dtype=float)
     poses = np.asarray(poses, dtype=float)
     nearest = poses[nearest_idx(query, ts)]
     if len(ts) < 2:
-        return nearest, 0
+        return nearest, np.zeros(len(query), dtype=bool)
 
     pos, quat, _ = transforms.interpolate_poses(ts, poses, query)
     out = transforms.poses_from_quat(pos, quat)
@@ -45,7 +45,7 @@ def interpolate_poses(
     step = np.linalg.norm(poses[j, :3, 3] - poses[i, :3, 3], axis=1)
     ok = (ts[i] <= query) & (query <= ts[j]) & (dt > 0.0) & (dt <= max_gap) & (step <= max_speed * dt)
     out[~ok] = nearest[~ok]
-    return out, int(ok.sum())
+    return out, ok
 
 
 def sync_timestamps(
