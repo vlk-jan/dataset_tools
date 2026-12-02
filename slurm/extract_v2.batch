@@ -35,6 +35,14 @@ CSV=${CSV:?set CSV to the release bag list, e.g. CSV=docs/v2_4_bags.csv}
 read_row
 scene=$(echo "$row" | cut -d, -f1)
 FORCE=${FORCE:-0}
+# A directory (not a link) here is left by a publish that died midway and may hold
+# the only copy of DRIFT's products or of the old scene: never deleted unseen.
+old="$OUT/.$scene.old"
+if [ -e "$old" ] && [ ! -L "$old" ]; then
+    echo "$scene: $old is left by an interrupted publish -- recover what it holds" \
+        "(proprio_labels/, driven_similarity/) by hand, remove it, then resubmit"
+    exit 12
+fi
 if [ "$FORCE" != "1" ] && [ -e "$OUT/$scene/source_bag.txt" ]; then
     # Refuse if a changed bag list now puts another bag at this index.
     held=$(cat "$OUT/$scene/source_bag.txt")
@@ -67,17 +75,22 @@ echo "[$(date '+%F %T')] $scene extract rc=$rc"
 # Odometry onto the cloud frame (dataset_tools.odom_frame) before the height maps,
 # which level the clouds with gravity_align.npy. Needs open3d (the "build" extra),
 # whose wheel needs a newer glibc than the cpu nodes have -- inside the image it
-# loads. A scene it cannot measure keeps its odometry; a measured fit that fails
-# to apply fails the scene (apply is crash-safe, so that is a real error).
+# loads. A scene with too little travel to measure (measure exits 3) keeps its
+# odometry; any other measure failure (a crash, open3d not loading) and a measured
+# fit that fails to apply fail the scene (apply is crash-safe, so that is a real error).
 if [ -s "$local_out/$scene/odometry.txt" ] && [ -d "$local_out/$scene/clouds" ]; then
     echo "[$(date '+%F %T')] $scene odometry onto the cloud frame"
     of() { singularity exec $BINDS "$SIF" env OMP_NUM_THREADS=8 "$PY" -m dataset_tools.odom_frame "$@"; }
-    if of measure "$local_out" --scenes "$scene" --fits "$SCRATCH/odom_frame_fit.json"; then
+    of measure "$local_out" --scenes "$scene" --fits "$SCRATCH/odom_frame_fit.json"
+    mrc=$?
+    if [ $mrc -eq 0 ]; then
         of apply "$local_out" --scenes "$scene" --fits "$SCRATCH/odom_frame_fit.json" --note "applied in extract_v2.batch"
         arc=$?
         [ $arc -eq 0 ] || { echo "$scene: ODOM_FRAME APPLY FAILED (rc=$arc) -- not published"; exit 15; }
-    else
+    elif [ $mrc -eq 3 ]; then
         echo "$scene: WARNING odom_frame not measured -- odometry and gravity_align are the Odin1's own"
+    else
+        echo "$scene: ODOM_FRAME MEASURE FAILED (rc=$mrc) -- not published"; exit 15
     fi
 fi
 
@@ -111,11 +124,30 @@ mkdir -p "$OUT"
 # frames (no stale tail survives), and a failed copy leaves the old scene as it
 # was. cp, not rsync: rsync's per-file temp+rename+chmod cost 6x on WekaFS
 # (2000 clouds: 6.4 s vs 1.0 s).
-tmp="$OUT/.$scene.publish"; old="$OUT/.$scene.old"
-rm -rf "$tmp" "$old"
+tmp="$OUT/.$scene.publish"
+rm -rf "$tmp"; rm -f "$old"  # $old can only be a stale link here
 cp -r "$local_out/$scene" "$tmp" || { rm -rf "$tmp"; echo "$scene: publish failed"; exit 12; }
 { [ ! -e "$OUT/$scene" ] || mv "$OUT/$scene" "$old"; } && mv "$tmp" "$OUT/$scene" ||
     { echo "$scene: publish failed (new copy in $tmp, any old scene in $old)"; exit 12; }
+# DRIFT's products (never built here) are always moved aside as <name>.stale-<date>:
+# this task rebuilt the odometry rotation, gravity_align.npy and the height maps they
+# were computed from, even when data_ts.txt is unchanged. Earlier stale copies come along. A link is not carried: only the link goes, the
+# release it points into keeps its files, and a carried link would let DRIFT write
+# into that release.
+if [ -L "$old" ]; then
+    echo "$scene: replaced a link to $(readlink "$old"); DRIFT products there stay there"
+elif [ -d "$old" ]; then
+    suffix=$(date +stale-%Y%m%d-%H%M%S)
+    for p in "$old"/{proprio_labels,driven_similarity} "$old"/{proprio_labels,driven_similarity}.stale-*; do
+        name=$(basename "$p")
+        if [ -L "$p" ]; then echo "$scene: $name links to $(readlink "$p") -- not carried over"; continue; fi
+        [ -d "$p" ] || continue
+        case $name in *.stale-*) ;; *) name="$name.$suffix" ;; esac
+        mv "$p" "$OUT/$scene/$name" ||
+            { echo "$scene: carrying $p over failed -- move it by hand, remove $old, then resubmit"; exit 12; }
+        echo "$scene: $(basename "$p") kept as $name"
+    done
+fi
 rm -rf "$old"
 cp -f "$SCRATCH/validation.csv" "$OUT/.validation/$scene.csv" 2>/dev/null
 echo "[$(date '+%F %T')] $scene finished rc=$rc"

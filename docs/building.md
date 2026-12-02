@@ -74,12 +74,20 @@ Each array task produces one finished scene:
 
 1. copies its bag with `rsync` from `subtdata` to node-local scratch;
 2. runs `helhest-extract` on it, with the row's `extract_args`;
-3. runs `helhest-odom-frame measure`, then `apply` if the measurement succeeded
-   (a scene it cannot measure keeps the Odin1's own odometry and gravity alignment,
-   with a warning);
+3. runs `helhest-odom-frame measure`, then `apply` if the measurement succeeded.
+   A scene with too little travel to measure (`measure` exits 3) keeps the
+   Odin1's own odometry and gravity alignment, with a warning; any other
+   failure of `measure` (a crash, open3d not loading) stops the task;
 4. runs `helhest-heightmap` with `HM_ARGS`;
 5. validates the scene, moves it into `<root>/<scene>/`, and writes the report
-   to `<root>/.validation/<scene>.csv`.
+   to `<root>/.validation/<scene>.csv`. A scene already there is replaced
+   whole, except for DRIFT's `proprio_labels/` and `driven_similarity/`,
+   which are always kept in the new scene as `<name>.stale-YYYYmmdd-HHMMSS`
+   only, even when `data_ts.txt` is unchanged: the task has just rebuilt the
+   odometry rotation, `gravity_align.npy` and the height maps they were
+   computed from. Earlier `*.stale-*` copies of them come along. A symlink
+   (the whole old scene, or one of those directories) is not carried: only
+   the link is removed, and the release it points into keeps its files.
 
 A task skips a scene whose `source_bag.txt` already names the same bag, so
 resubmitting the same range resumes. The job checks only that file, not the
@@ -92,10 +100,10 @@ published unless
 | --- | --- |
 | 10 | fetching the bag |
 | 11 | extraction |
-| 12 | publishing the scene |
+| 12 | publishing the scene, or `<root>/.<scene>.old` left by an interrupted publish (recover DRIFT's directories from it by hand, remove it, resubmit) |
 | 13 | the scene holds a different bag |
 | 14 | validation |
-| 15 | the odometry-frame rotation (`apply`) |
+| 15 | the odometry-frame rotation (`measure` failing other than with too little travel, or `apply`) |
 | 16 | the height maps |
 
 Logs go to `slurm/slurm_out/`. `SIF` and `REPO` override the container image
@@ -143,6 +151,8 @@ helhest-validate  <root> --csv <root>/validation.csv
 .venv/bin/python scripts/make_atlas.py <root> --bags docs/v2_4_bags.csv
 ```
 
+`measure` skips a scene with too little travel (printing it) and then exits 3;
+`apply` skips every scene missing from `fits.json`, which keeps its own odometry.
 Run `helhest-odom-frame` before `helhest-heightmap`, because `apply` rotates
 `gravity_align.npy`, which the height maps are levelled with; if odom-frame is
 re-run on a scene that already has maps, rebuild them with `--overwrite`.
@@ -152,18 +162,27 @@ re-run on a scene that already has maps, rebuild them with `--overwrite`.
 After a root's clouds or `gravity_align.npy` change:
 
 ```bash
-HM_ARGS="--set statistic=p90 --set tie_jitter=none" \
-    sbatch --array=0-35 slurm/heightmaps.batch /mnt/personal/$USER/HELHEST_v2_4   # array index = scene
-helhest-heightmap <root> --scenes 0003 --overwrite                            # or by hand
+VERIFY=0 sbatch --array=0-35 slurm/heightmaps.batch <root>                 # array index = scene
+RESETTINGS=1 VERIFY=0 HM_ARGS="--set statistic=p90 --set tie_jitter=none" \
+    sbatch --array=0-35 slurm/heightmaps.batch /mnt/personal/$USER/HELHEST_v2_4   # v2.4 root
+helhest-heightmap <root> --scenes 0003 --overwrite                         # or by hand
 ```
 
-The batch job first checks a sample of the existing maps against a rebuild
-(`VERIFY=0` skips this) and passes `HM_ARGS` through to `helhest-heightmap`.
-The tool's defaults are not the settings v2.4 was built with; v2.4's maps use
-`statistic=p90` and no tie jitter, so pass
-`HM_ARGS="--set statistic=p90 --set tie_jitter=none"` to the batch job and
-`--set statistic=p90 --set tie_jitter=none` by hand. Each scene's
-`height_maps.json` records the settings it was built with. `--scenes` takes
-comma-separated scene directory names, e.g. `0003,0004`. The tool will not
-write through a scene whose height maps are linked from another root; build them
-in the root that owns them.
+By default (`VERIFY=1`) the batch job first rebuilds a sample of the existing
+maps from the scene's current inputs and refuses to write unless they match.
+That check is for rebuilding with unchanged clouds and `gravity_align.npy`
+(new code, or the same settings again); after the inputs changed the old maps
+cannot match, so pass `VERIFY=0` as above. The job passes `HM_ARGS` through
+to `helhest-heightmap` and refuses settings other than those in the scene's
+`height_maps.json`, like the tool without `--overwrite`; `RESETTINGS=1`
+rebuilds at the new settings. The v2.3 and v2.4 roots have no per-scene
+`height_maps.json` (their settings are only in the root's `manifest.json`), so
+a scene with `height_maps/` and no `height_maps.json` is refused unless
+`RESETTINGS=1`, with `HM_ARGS` set to the settings it should have: v2.4's maps
+use `statistic=p90` and no tie jitter, not the tool's defaults (by hand, pass
+the same `--set` options). Such a scene is checked at those settings, so moving
+it to other settings (e.g. v2.4 to v2.5's) also needs `VERIFY=0`.
+`--scenes` takes comma-separated scene directory names, e.g. `0003,0004`. The
+job refuses a scene that is a symlink or whose height map files are; the tool
+will not write through height maps linked from another root, so build them in
+the root that owns them.

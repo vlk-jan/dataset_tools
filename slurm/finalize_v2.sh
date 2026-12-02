@@ -9,6 +9,8 @@
 #   slurm/finalize_v2.sh /mnt/personal/$USER/HELHEST_v2_4 docs/v2_4_bags.csv docs/releases/v2_4.json
 set -uo pipefail
 OUT=${1:?usage: slurm/finalize_v2.sh OUT_ROOT BAG_LIST.csv [RELEASE_SPEC.json]}
+# Absolute: the release step runs from the checkout, the rest from here.
+OUT=$(realpath -m "$OUT")
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 . "$REPO/slurm/common.sh"
 BAGS=${2:?usage: slurm/finalize_v2.sh OUT_ROOT BAG_LIST.csv [RELEASE_SPEC.json]}
