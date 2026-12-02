@@ -57,7 +57,7 @@
 <td class="num">{{ "%.1f s"|format(w.duration) }}</td>
 {%- endmacro %}
 
-{# A window table's GT poses and GT attitude (vs IMU) cells. Sparse GT is
+{# A window table's GT poses and GT attitude (vs the reference) cells. Sparse GT is
    interpolated, so pose density says how much is a straight-line guess. #}
 {% macro gt_cells(w, att) -%}
 <td class="num">

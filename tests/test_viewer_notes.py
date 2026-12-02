@@ -402,3 +402,30 @@ def test_a_write_never_replaces_a_notes_file_it_could_not_read(tmp_path):
         headers={"content-type": "application/json"},
     )
     assert raw.status_code == 400
+
+
+def test_a_hand_written_note_without_an_id_keeps_one_id_and_can_be_edited(tmp_path):
+    from dataset_tools.viewer.notes import NoteStore
+
+    root_path = make_root(tmp_path, frames=12)
+    (root_path / "notes").mkdir()
+    (root_path / "notes" / "0000.json").write_text(json.dumps({"notes": [{"frames": [1, 2], "text": "by hand"}]}))
+    store = NoteStore(root_path)
+    first = store.read("0000")[0][0].id
+    assert store.read("0000")[0][0].id == first
+    assert store.update("0000", first, text="edited").text == "edited"
+
+
+def test_two_identical_hand_written_notes_get_their_own_ids(tmp_path):
+    """A copy-pasted entry is a second note: deleting one must leave the other."""
+    from dataset_tools.viewer.notes import NoteStore
+
+    root_path = make_root(tmp_path, frames=12)
+    (root_path / "notes").mkdir()
+    entry = {"frames": [1, 2], "text": "pothole"}
+    (root_path / "notes" / "0000.json").write_text(json.dumps({"notes": [entry, entry]}))
+    store = NoteStore(root_path)
+    ids = [n.id for n in store.read("0000")[0]]
+    assert len(set(ids)) == 2
+    assert store.delete("0000", ids[0])
+    assert [n.id for n in store.read("0000")[0]] == [ids[1]]

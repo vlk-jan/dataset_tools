@@ -62,6 +62,13 @@ def _tilt_gravity(root: Path, scene: str, frames: int, roll_deg: float) -> None:
     np.save(root / scene / "gravity_align.npy", np.stack([R] * frames))
 
 
+def _tilt_reference(root: Path, scene: str, frames: int, roll_deg: float) -> None:
+    """Tilt gravity_align.npy, and write the same attitude as the independent
+    check_attitude.npy the attitude check compares the ground truth with."""
+    _tilt_gravity(root, scene, frames, roll_deg)
+    np.save(root / scene / "check_attitude.npy", np.load(root / scene / "gravity_align.npy"))
+
+
 def test_a_window_is_levelled_by_the_attitude_its_segment_anchor_discarded(tmp_path):
     """Re-anchoring a segment must keep its absolute roll and pitch (no fake levelling)."""
     from dataset_tools.viewer import build
@@ -240,40 +247,40 @@ def _rewrite_odometry(scene: Path, roll_step_deg: float) -> None:
             fh.write(" ".join(f"{v:.9f}" for v in [t, *T.reshape(-1)]) + "\n")
 
 
-def _attitude_of(root_path: Path, scene: str = "0000") -> dict | None:
+def _attitude_of(root_path: Path, scene: str = "0000", key: str = "seg000") -> dict | None:
     from dataset_tools.viewer import build
     from dataset_tools.viewer import probe as probe_mod
 
     access = build.SceneAccess(probe_mod.DatasetRoot(root_path), scene)
-    window = access.window("seg000")
+    window = access.window(key)
     frames = np.arange(window.frame_start, window.frame_end)
     times = access.frame_ts[frames]
     gt = build.resolve_poses(access, window, times)
     scalars, _ = build.build_scalars(access, window, times, gt, None)
-    return build.attitude_vs_imu(scalars)
+    return build.attitude_vs_reference(scalars)
 
 
 def test_the_attitude_comparison_is_silent_when_the_ground_truth_agrees(tmp_path):
-    """Ground truth that matches the IMU scores zero in a levelled window."""
+    """Ground truth that matches the reference scores zero in a levelled window."""
     root_path = make_root(tmp_path, frames=12)
-    _tilt_gravity(root_path, "0000", 12, 20.0)
+    _tilt_reference(root_path, "0000", 12, 20.0)
     _rewrite_odometry(root_path / "0000", roll_step_deg=0.0)
     attitude = _attitude_of(root_path)
     assert attitude["median_error"] == pytest.approx(0.0, abs=0.2)
-    assert attitude["gt_roll"][0] == pytest.approx(attitude["imu_roll"][0], abs=0.2)
+    assert attitude["gt_roll"][0] == pytest.approx(attitude["ref_roll"][0], abs=0.2)
 
 
 def test_the_attitude_comparison_catches_ground_truth_that_rolls_away(tmp_path):
     """The failure this exists for: the odometry's own orientation wandering off
-    while the IMU, which does not depend on it, holds still."""
+    while the reference, which does not depend on it, holds still."""
     root_path = make_root(tmp_path, frames=12)
-    _tilt_gravity(root_path, "0000", 12, 20.0)
+    _tilt_reference(root_path, "0000", 12, 20.0)
     _rewrite_odometry(root_path / "0000", roll_step_deg=5.0)
     attitude = _attitude_of(root_path)
     assert attitude["median_error"] > 5.0
     assert attitude["error"][-1] > attitude["error"][0]
-    # The IMU is unmoved throughout; only the ground truth walks.
-    assert attitude["imu_roll"][0] == pytest.approx(attitude["imu_roll"][-1], abs=0.2)
+    # The reference is unmoved throughout; only the ground truth walks.
+    assert attitude["ref_roll"][0] == pytest.approx(attitude["ref_roll"][-1], abs=0.2)
 
 
 def test_a_scene_without_gravity_alignment_has_nothing_to_compare_against(tmp_path):
@@ -367,9 +374,9 @@ def _window_attitude_of(root_path: Path, key: str = "seg000") -> dict | None:
     return build.window_attitude(access, access.window(key))
 
 
-def test_the_window_verdict_is_ok_when_the_ground_truth_tracks_the_imu(tmp_path):
+def test_the_window_verdict_is_ok_when_the_ground_truth_tracks_the_reference(tmp_path):
     root_path = make_root(tmp_path, frames=12)
-    _tilt_gravity(root_path, "0000", 12, 20.0)
+    _tilt_reference(root_path, "0000", 12, 20.0)
     _rewrite_odometry(root_path / "0000", roll_step_deg=0.0)
     verdict = _window_attitude_of(root_path)
     assert verdict["median"] == pytest.approx(0.0, abs=0.2)
@@ -378,7 +385,7 @@ def test_the_window_verdict_is_ok_when_the_ground_truth_tracks_the_imu(tmp_path)
 
 def test_the_window_verdict_is_bad_when_the_ground_truth_rolls_away(tmp_path):
     root_path = make_root(tmp_path, frames=12)
-    _tilt_gravity(root_path, "0000", 12, 30.0)
+    _tilt_reference(root_path, "0000", 12, 30.0)
     _rewrite_odometry(root_path / "0000", roll_step_deg=12.0)
     verdict = _window_attitude_of(root_path)
     assert verdict["median"] > 20.0
@@ -388,7 +395,7 @@ def test_the_window_verdict_is_bad_when_the_ground_truth_rolls_away(tmp_path):
 def test_the_window_verdict_is_the_panels_number(tmp_path):
     """One comparison, two places: the table must promise what the panel shows."""
     root_path = make_root(tmp_path, frames=12)
-    _tilt_gravity(root_path, "0000", 12, 20.0)
+    _tilt_reference(root_path, "0000", 12, 20.0)
     _rewrite_odometry(root_path / "0000", roll_step_deg=5.0)
     panel = _attitude_of(root_path)
     table = _window_attitude_of(root_path)
@@ -406,10 +413,102 @@ def test_the_attitude_comparison_has_no_nan_for_the_browser_to_choke_on():
     """meta.json is parsed by the browser, whose JSON has no NaN."""
     from dataset_tools.viewer import build
 
-    keys = ("roll_deg_gt", "pitch_deg_gt", "roll_deg_imu", "pitch_deg_imu", "attitude_error_deg")
+    keys = ("roll_deg_gt", "pitch_deg_gt", "roll_deg_ref", "pitch_deg_ref", "attitude_error_deg")
     scalars = {k: np.full(5, 1.0) for k in keys}
-    scalars["roll_deg_imu"][2] = scalars["attitude_error_deg"][2] = np.nan  # a resample gap
-    out = build.attitude_vs_imu(scalars)
-    assert out["imu_roll"][2] is None and out["error"][2] is None and out["median_error"] == 1.0
+    scalars["roll_deg_ref"][2] = scalars["attitude_error_deg"][2] = np.nan  # a resample gap
+    out = build.attitude_vs_reference(scalars)
+    assert out["ref_roll"][2] is None and out["error"][2] is None and out["median_error"] == 1.0
     json.dumps(out, allow_nan=False)
-    assert build.attitude_vs_imu({k: np.full(3, np.nan) for k in keys}) is None
+    assert build.attitude_vs_reference({k: np.full(3, np.nan) for k in keys}) is None
+
+
+def _odin1_scene(tmp_path: Path, roll_step_deg: float) -> Path:
+    """A scene written as the extractor writes one since v2.3: odometry.txt
+    anchored per segment and gravity_align.npy levelled from the same Odin1
+    attitude, which rolls away by ``roll_step_deg`` per frame (failed GT)."""
+    from dataset_tools.gt_io import anchor_to_first
+    from dataset_tools.transforms import euler_matrix, level
+
+    root_path = make_root(tmp_path, frames=12)
+    scene = root_path / "0000"
+    ts = loaders.read_timestamps(scene / "data_ts.txt")
+    R_abs = np.stack([euler_matrix(np.radians(roll_step_deg * i), 0.0, 0.05 * i)[:3, :3] for i in range(12)])
+    T = np.tile(np.eye(4), (12, 1, 1))
+    T[:, :3, :3] = R_abs
+    T[:, 0, 3] = 0.3 * np.arange(12)
+    with open(scene / "odometry.txt", "w") as fh:
+        for a, b in ((0, 6), (6, 12)):
+            for t, P in zip(ts[a:b], anchor_to_first(T[a:b]), strict=True):
+                fh.write(" ".join(f"{v:.9f}" for v in [t, *P.ravel()]) + "\n")
+    np.save(scene / "gravity_align.npy", level(R_abs))
+    meta = {"args": {"odom": "/odin1/odometry", "imu": "/odin1/odometry"}}
+    (scene / "extract_meta.json").write_text(json.dumps(meta))
+    return root_path
+
+
+def test_gravity_from_the_odometry_itself_gives_no_attitude_verdict(tmp_path):
+    """Since v2.3 gravity_align.npy is the Odin1 odometry's own attitude: against
+    it, ground truth that rolls away 12 deg a frame scores 0 deg. No verdict, not a green one."""
+    root_path = _odin1_scene(tmp_path, roll_step_deg=12.0)
+    assert _window_attitude_of(root_path, "seg000") is None
+    assert _window_attitude_of(root_path, "seg001") is None
+    assert _attitude_of(root_path) is None
+
+
+def test_the_gnss_ins_attitude_catches_odin1_ground_truth_that_rolls_away(tmp_path):
+    """check_attitude.npy stays level while the Odin1's attitude rolls away."""
+    root_path = _odin1_scene(tmp_path, roll_step_deg=12.0)
+    check = np.stack([np.eye(3)] * 12)
+    check[0] = np.nan  # the GNSS/INS had nothing for this frame: skipped
+    np.save(root_path / "0000" / "check_attitude.npy", check)
+    for key in ("seg000", "seg001"):
+        assert _window_attitude_of(root_path, key)["band"] == "bad"
+    attitude = _attitude_of(root_path)
+    assert attitude["band"] == "bad" and attitude["error"][0] is None and attitude["ref_roll"][0] is None
+
+
+def test_gravity_from_another_topic_than_the_odometry_is_a_reference(tmp_path):
+    """A scene extracted with --imu other than --odom has an independent gravity_align,
+    so it still checks. (No real root yet: v2.0-v2.2 took both from the Fixposition
+    INS, v2.3+ both from the Odin1.)"""
+    root_path = make_root(tmp_path, frames=12)
+    _tilt_gravity(root_path, "0000", 12, 30.0)
+    _rewrite_odometry(root_path / "0000", roll_step_deg=12.0)
+    meta = root_path / "0000" / "extract_meta.json"
+    assert _window_attitude_of(root_path) is None  # no extract_meta.json: unknown, no verdict
+    meta.write_text(json.dumps({"args": {"odom": "/odin1/odometry", "imu": "/fixposition/odometry_enu"}}))
+    assert _window_attitude_of(root_path)["band"] == "bad"
+
+
+def test_a_single_frame_has_no_attitude_verdict(tmp_path):
+    """A frame window's ground truth attitude is gravity_align itself: against an
+    independent gravity_align it would score a green 0 deg for failed ground truth."""
+    root_path = make_root(tmp_path, frames=12)
+    _tilt_gravity(root_path, "0000", 12, 30.0)
+    _rewrite_odometry(root_path / "0000", roll_step_deg=12.0)
+    meta = {"args": {"odom": "/odin1/odometry", "imu": "/fixposition/odometry_enu"}}
+    (root_path / "0000" / "extract_meta.json").write_text(json.dumps(meta))
+    assert _attitude_of(root_path)["band"] == "bad"
+    assert _attitude_of(root_path, key=windows.frame_window_key(8)) is None
+
+
+@pytest.mark.parametrize(
+    "check",
+    [np.tile([1.0, 0, 0, 0], (12, 1)), np.zeros((0, 3, 3)), np.stack([np.eye(3)] * 5)],
+    ids=["quaternion rows", "empty", "short"],
+)
+def test_a_malformed_check_attitude_gives_no_verdict_rather_than_a_crash(tmp_path, caplog, check):
+    root_path = make_root(tmp_path, frames=12)
+    np.save(root_path / "0000" / "check_attitude.npy", check)
+    assert _window_attitude_of(root_path) is None
+    assert _attitude_of(root_path) is None
+    assert "check_attitude.npy of scene 0000" in caplog.text
+
+
+def test_a_malformed_independent_gravity_align_gives_no_verdict(tmp_path, caplog):
+    root_path = make_root(tmp_path, frames=12)
+    _tilt_gravity(root_path, "0000", 5, 30.0)
+    meta = {"args": {"odom": "/odin1/odometry", "imu": "/fixposition/odometry_enu"}}
+    (root_path / "0000" / "extract_meta.json").write_text(json.dumps(meta))
+    assert _window_attitude_of(root_path) is None
+    assert "gravity_align.npy of scene 0000" in caplog.text

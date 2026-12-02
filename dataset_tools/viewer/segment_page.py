@@ -42,9 +42,9 @@ COLUMN_TITLES: dict[str, str] = {
         "interpolated over a second or more"
     ),
     "GT attitude": (
-        "median tilt gap between the ground truth's orientation and the IMU's gravity over the window: "
-        f"under {ATTITUDE_BANDS['ok']:.0f}° they agree, over {ATTITUDE_BANDS['warn']:.0f}° the ground truth "
-        "has diverged; - when there is no ground truth or no gravity to compare"
+        "median tilt gap between the ground truth's orientation and an independent reference (the GNSS/INS) "
+        f"over the window: under {ATTITUDE_BANDS['ok']:.0f}° they agree, over {ATTITUDE_BANDS['warn']:.0f}° "
+        "the ground truth has diverged; - when there is no ground truth or no independent reference"
     ),
     "Notes": "notes whose frame range touches this window, with any verdict they carry",
     "Note": "for a ground-truth segment, why it ends; otherwise what the window's pose is",
@@ -215,15 +215,15 @@ MAX_WINDOW_VERDICTS = 200
 
 
 def attitude_per_window(access: SceneAccess, windows: list[Window]) -> dict[str, dict]:
-    """The GT-versus-IMU verdict for each window of a table, keyed by window key.
+    """The GT-versus-reference verdict for each window of a table, keyed by window key.
 
     Each entry carries its tooltip. A window with no verdict has no entry.
     """
     if len(windows) > MAX_WINDOW_VERDICTS:
         return {}
     title = (
-        "median tilt gap between the ground truth's attitude and the IMU over this window: "
-        f"under {ATTITUDE_BANDS['ok']:.0f}° the ground truth's orientation tracks the IMU, "
+        "median tilt gap between the ground truth's attitude and the reference over this window: "
+        f"under {ATTITUDE_BANDS['ok']:.0f}° the ground truth's orientation tracks the reference, "
         f"over {ATTITUDE_BANDS['warn']:.0f}° it has diverged"
     )
     out: dict[str, dict] = {}

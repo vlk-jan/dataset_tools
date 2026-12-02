@@ -461,11 +461,12 @@ def test_a_malformed_report_costs_its_part_and_says_so(tmp_path):
     assert card["warn"] == "gnss_guard.txt could not be read; tf_pins.txt could not be read"
 
 
-def test_the_window_tables_carry_the_attitude_verdict(client):
+def test_the_window_tables_carry_the_attitude_verdict(client, tmp_path):
+    np.save(tmp_path / "root" / "0000" / "check_attitude.npy", np.stack([np.eye(3)] * 12))
     for url in ("/scene/0000", "/scene/0000/segment/0"):
         text = client.get(url).text
         assert "GT attitude" in text
-        # The fixture's ground truth is level and so is its IMU: a green 0.0°.
+        # The fixture's ground truth is level and so is its GNSS/INS reference: a green 0.0°.
         assert "median tilt gap" in text
         assert 'class="chip yes"' in text and "0.0°" in text
 

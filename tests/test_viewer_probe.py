@@ -63,6 +63,24 @@ def test_probe_cache_is_reused_and_invalidated_by_an_mtime_change(tmp_path):
     assert again.probe("0000").n_frames == first.n_frames
 
 
+def test_a_probe_cached_before_check_attitude_existed_is_discarded(tmp_path):
+    """A format-6 cache has no check_attitude key; reusing it would hide the file."""
+    import json
+
+    import numpy as np
+
+    root_path = make_root(tmp_path)
+    np.save(root_path / "0000" / "check_attitude.npy", np.stack([np.eye(3)] * 12))
+    cache = tmp_path / "cache"
+    probe.DatasetRoot(root_path, cache_dir=cache).probe("0000")
+    data = json.loads((cache / "probe_cache.json").read_text())
+    data["format"] = 6
+    for scene in data["scenes"].values():
+        scene["present"].pop("check_attitude")
+    (cache / "probe_cache.json").write_text(json.dumps(data))
+    assert probe.DatasetRoot(root_path, cache_dir=cache).probe("0000").has("check_attitude")
+
+
 def test_clear_cache_removes_the_probe_and_bundles_but_nothing_else(tmp_path):
     root_path = make_root(tmp_path)
     cache = tmp_path / "cache"
@@ -162,6 +180,42 @@ def test_files_added_inside_a_scene_reach_the_probe_even_across_a_restart(tmp_pa
     after = probe.DatasetRoot(root_path, cache_dir=cache).probe("0000")  # reads the persisted cache
     assert after.counts["height_maps"] == before.counts["height_maps"] - 1
     assert after.fingerprint != before.fingerprint
+
+
+def test_two_request_threads_saving_the_probe_cache_write_separate_tmp_files(tmp_path, monkeypatch):
+    """A shared tmp file would be truncated by one save while the other writes it."""
+    import json
+    import pathlib
+    import threading
+
+    root_path = make_root(tmp_path)
+    cache = tmp_path / "cache"
+    root = probe.DatasetRoot(root_path, cache_dir=cache)
+    root.probe("0000")
+    both_writing = threading.Barrier(2, timeout=5)
+    tmp_names = []
+    write_text = pathlib.Path.write_text
+
+    def write_together(self, *args, **kwargs):
+        if self.suffix == ".tmp":
+            tmp_names.append(self.name)
+            both_writing.wait()
+        return write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "write_text", write_together)
+    root._probe_dirty = True
+    threads = [threading.Thread(target=root.save_probe_cache) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(set(tmp_names)) == 2
+    assert "0000" in json.loads((cache / "probe_cache.json").read_text())["scenes"]
+    # --clear-cache still finds a tmp file of this naming.
+    monkeypatch.undo()
+    (cache / tmp_names[0]).write_text("{}")
+    probe.clear_cache_dir(cache)
+    assert not (cache / tmp_names[0]).exists()
 
 
 def test_clear_cache_removes_another_viewers_probe_tmp_file(tmp_path):

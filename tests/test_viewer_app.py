@@ -42,13 +42,15 @@ def test_building_a_window_produces_a_loadable_simview_scene(client, tmp_path):
     from simview.scene import SimulationScene
 
     opts = "40-160000-80-500000-0.1-height"
+    # An independent attitude to check the ground truth's against (the GNSS/INS's).
+    np.save(tmp_path / "root" / "0000" / "check_attitude.npy", np.stack([np.eye(3)] * 12))
     meta = client.get(f"/api/data/0000/seg000/{opts}/x/meta.json")
     assert meta.status_code == 200, meta.text
     body = meta.json()
     assert body["pose_source"] == "odometry"
     assert body["build"]["terrain_source"] in ("height_maps", "clouds")
-    # The panel's GT-against-IMU comparison travels with the window.
-    assert set(body["attitude"]) >= {"gt_roll", "imu_roll", "error", "median_error", "bands"}
+    # The panel's GT-against-reference comparison travels with the window.
+    assert set(body["attitude"]) >= {"gt_roll", "ref_roll", "error", "median_error", "bands"}
     assert len(body["attitude"]["error"]) == len(body["frames"])
 
     model = client.get(f"/api/data/0000/seg000/{opts}/x/model.json").json()
@@ -104,7 +106,7 @@ def test_viewer_page_wires_the_static_base_and_defers_simview(client):
     assert "__simviewStaticBase" in r.text
     assert "__dtSimviewEntry" in r.text  # SimView's entry point is deferred
     assert "dt-panel" in r.text
-    assert 'id="dt-attitude"' in r.text  # the GT-against-IMU readout
+    assert 'id="dt-attitude"' in r.text  # the GT-against-reference readout
     assert client.get("/view/0000/nosuchwindow").status_code == 404
 
 
@@ -1012,3 +1014,103 @@ def test_the_cli_puts_a_socket_only_in_a_directory_closed_to_other_users(tmp_pat
         main(["--uds", str(shared / "viewer.sock"), str(tmp_path)])
     shared.chmod(0o700)
     assert _private_dir(shared) is None
+
+
+def _viewer_state(tmp_path):
+    for mod in ("simview", "torch", "fastapi"):
+        pytest.importorskip(mod)
+    from dataset_tools.viewer.app import ViewerState
+
+    root = probe.DatasetRoot(make_root(tmp_path, frames=12), cache_dir=tmp_path / "cache")
+    return ViewerState(root, max_frames=40, max_seconds=60.0, cache_max_bytes=1e9)
+
+
+def test_a_stored_thumbnail_is_fetched_off_the_event_loop(atlas_client, monkeypatch):
+    """On a URL root it is a download, which would hold up every other request."""
+    import asyncio
+
+    from dataset_tools.viewer import remote
+
+    on_loop = []
+    real_is_file = remote.is_file
+
+    def record():
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+
+    def local(path):
+        record()
+        return path
+
+    def is_file(path):  # the existence check, a listing fetch on a URL root
+        record()
+        return real_is_file(path)
+
+    monkeypatch.setattr(remote, "local", local)
+    monkeypatch.setattr(remote, "is_file", is_file)
+    assert atlas_client.get("/api/scene/0000/thumb/a.jpg").status_code == 200
+    assert on_loop and not any(on_loop)
+
+
+def test_requests_during_a_probe_share_the_open_scene_handle(tmp_path, monkeypatch):
+    """A handle dropped while the scene is re-probed sends its parallel requests to cold ones."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    state = _viewer_state(tmp_path)
+    warm = state.access("0000")
+    probe_now = state.root.probe
+
+    def probe_slowly(*args, **kwargs):
+        time.sleep(0.02)
+        return probe_now(*args, **kwargs)
+
+    monkeypatch.setattr(state.root, "probe", probe_slowly)
+    with ThreadPoolExecutor(8) as pool:
+        handles = list(pool.map(lambda _: state.access("0000"), range(16)))
+    assert all(h is warm for h in handles)
+
+
+def test_an_unknown_window_is_a_404_that_leaves_no_lock_behind(tmp_path):
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from dataset_tools.viewer.app import _ensure_bundle
+
+    state = _viewer_state(tmp_path)
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(_ensure_bundle(state, "0000", "frame99999", "40-160000-80-500000-0.1-height"))
+    assert err.value.status_code == 404
+    assert state._locks == {}
+
+
+def test_paging_through_view_pages_keeps_one_prefetch_in_flight(tmp_path, monkeypatch):
+    import asyncio
+
+    from dataset_tools.viewer import app as app_mod
+
+    started = []
+
+    async def prefetch_forever(state, scene_id, window_key, opts_key):
+        started.append(window_key)
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(app_mod, "_prefetch", prefetch_forever)
+    with viewer_client(make_root(tmp_path, frames=12), tmp_path / "cache") as client:
+        assert client.get("/view/0000/seg000").status_code == 200
+        assert client.get("/view/0000/seg000").status_code == 200
+    assert started == ["seg001"]
+
+
+def test_builds_walk_the_bundle_cache_at_most_once_a_minute(client, monkeypatch):
+    from dataset_tools.viewer import app as app_mod
+
+    walks = []
+    monkeypatch.setattr(app_mod, "_evict_bundles", lambda *args: walks.append(args))
+    for key in ("frame0", "frame1"):
+        assert client.get(f"/api/data/0000/{key}/40-160000-80-500000-0.1-height/x/meta.json").status_code == 200
+    assert len(walks) == 1

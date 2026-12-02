@@ -6,6 +6,7 @@ dozen clouds and height maps. File-to-scene mapping: docs/VIEWER.md.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 from collections.abc import Callable, Sequence
@@ -60,10 +61,10 @@ def _read_all(paths: Sequence, loader: Callable) -> list:
 
 
 #: Bump when :func:`build_scene`'s ``meta`` changes a field the overlay reads, a
-#: window key comes to mean different frames, or the bundle's content changes (13:
-#: no terrain normals): the bundle cache is keyed by request and would otherwise
-#: serve stale bundles after an upgrade.
-META_VERSION = 13
+#: window key comes to mean different frames, or the bundle's content changes (14:
+#: the attitude check's reference series): the bundle cache is keyed by request and
+#: would otherwise serve stale bundles after an upgrade.
+META_VERSION = 14
 
 #: Descriptions of our terrain colour modes (SimView shows none), rendered by the
 #: overlay panel from the scene metadata.
@@ -262,6 +263,46 @@ class SceneAccess:
     @property
     def gravity_align(self) -> np.ndarray | None:
         return self._optional("gravity_align", "gravity_align", lambda: L.load_npy(self.dir / "gravity_align.npy"))  # type: ignore[return-value]
+
+    @property
+    def attitude_reference(self) -> np.ndarray | None:
+        """(F, 3, 3) levelled attitude the ground truth's is checked against, or None.
+
+        ``check_attitude.npy`` (the GNSS/INS) when the scene has it; otherwise
+        ``gravity_align.npy``, but only when ``extract_meta.json`` shows it came
+        from another stream than the odometry. Since v2.3 both come from the
+        Odin1, and the check would compare the ground truth with itself. None
+        without ``gravity_align.npy`` too: it levels the ground truth for the check.
+        """
+        return self.cached("attitude_reference", self._attitude_reference)
+
+    def _attitude_reference(self) -> np.ndarray | None:
+        if self.gravity_align is None:
+            return None
+        if self.probe.has("check_attitude"):
+            return self._attitude_stack("check_attitude.npy", L.load_npy(self.dir / "check_attitude.npy"))
+        if not self._gravity_independent():
+            return None
+        return self._attitude_stack("gravity_align.npy", self.gravity_align)
+
+    def _attitude_stack(self, name: str, arr: np.ndarray | None) -> np.ndarray | None:
+        """``arr`` if it is a non-empty (F, 3, 3) stack, one per frame; else None, with a warning."""
+        n = self.probe.n_frames
+        if arr is not None and arr.ndim == 3 and arr.shape[1:] == (3, 3) and len(arr) and (not n or len(arr) == n):
+            return arr
+        shape = None if arr is None else arr.shape
+        logger.warning(
+            "%s of scene %s has shape %s, not (%d, 3, 3); attitude check skipped", name, self.scene_id, shape, n
+        )
+        return None
+
+    def _gravity_independent(self) -> bool:
+        """Did gravity_align.npy come from another topic than odometry.txt? False when unknown."""
+        try:
+            args = json.loads(L.read_text(self.dir / "extract_meta.json") or "")["args"]
+            return bool(args["imu"]) and args["imu"] != args["odom"]
+        except (ValueError, KeyError, TypeError):
+            return False
 
     # -- proprioception ----------------------------------------------------
 
@@ -922,17 +963,21 @@ def build_scalars(
     if ghost is not None:
         scalars["wheel_odom_drift"] = np.linalg.norm(ghost.positions - gt.positions, axis=1)
 
-    ga = access.gravity_align
-    if ga is not None:
-        R_gt, R_imu = _attitudes(ga, window, gt)
-        roll, pitch = roll_pitch_from_matrix(R_imu)
-        scalars["roll_deg_imu"] = np.degrees(roll)
-        scalars["pitch_deg_imu"] = np.degrees(pitch)
-        if gt.source != "none":
-            roll, pitch = roll_pitch_from_matrix(R_gt)
-            scalars["roll_deg_gt"] = np.degrees(roll)
-            scalars["pitch_deg_gt"] = np.degrees(pitch)
-            scalars["attitude_error_deg"] = attitude_error_deg(R_gt, R_imu)
+    ref = access.attitude_reference
+    if ref is not None:
+        _, R_ref = _attitudes(ref, window, gt)
+        roll, pitch = roll_pitch_from_matrix(R_ref)
+        scalars["roll_deg_ref"] = np.degrees(roll)
+        scalars["pitch_deg_ref"] = np.degrees(pitch)
+    if gt.source != "none" and access.gravity_align is not None:
+        # Levelled, so absolute: plotted with or without a reference to check it against.
+        R_gt = poses_from_quat(gt.positions, gt.quats)[:, :3, :3]
+        roll, pitch = roll_pitch_from_matrix(R_gt)
+        scalars["roll_deg_gt"] = np.degrees(roll)
+        scalars["pitch_deg_gt"] = np.degrees(pitch)
+        # A frame window's "ground truth" attitude is gravity_align itself: nothing to check.
+        if ref is not None and window.kind != "frame":
+            scalars["attitude_error_deg"] = attitude_error_deg(R_gt, R_ref)
 
     js = access.joint_states
     if js is not None and js.ndim == 2 and js.shape[1] >= 10:
@@ -963,24 +1008,24 @@ def build_scalars(
     return scalars, notes
 
 
-def _attitudes(ga: np.ndarray, window: Window, gt: PoseTrack) -> tuple[np.ndarray, np.ndarray]:
-    """``(R_gt, R_imu)`` per frame of the window. The window is levelled, so GT
-    attitude is absolute and comparable with the IMU's gravity alignment."""
-    idx = np.clip(np.arange(window.frame_start, window.frame_end), 0, len(ga) - 1)[: len(gt.positions)]
-    return poses_from_quat(gt.positions, gt.quats)[:, :3, :3], np.asarray(ga)[idx]
+def _attitudes(ref: np.ndarray, window: Window, gt: PoseTrack) -> tuple[np.ndarray, np.ndarray]:
+    """``(R_gt, R_ref)`` per frame of the window. The window is levelled, so GT
+    attitude is absolute and comparable with the reference's (:attr:`SceneAccess.attitude_reference`)."""
+    idx = np.clip(np.arange(window.frame_start, window.frame_end), 0, len(ref) - 1)[: len(gt.positions)]
+    return poses_from_quat(gt.positions, gt.quats)[:, :3, :3], np.asarray(ref)[idx]
 
 
-#: GT-vs-IMU tilt disagreement (deg) bands. Healthy GT stays under ~11 deg even
+#: GT-vs-reference tilt disagreement (deg) bands. Healthy GT stays under ~11 deg even
 #: on steep slopes; failed GT sits above 40.
 ATTITUDE_BANDS = {"ok": 10.0, "warn": 20.0}
 
 
-def attitude_error_deg(R_gt: np.ndarray, R_imu: np.ndarray) -> np.ndarray:
+def attitude_error_deg(R_gt: np.ndarray, R_ref: np.ndarray) -> np.ndarray:
     """Angle (degrees) between the two rotations' up axes (row 2), per frame.
 
     Free of yaw and of the +-180 deg wrap a per-angle difference would hit.
     """
-    cos = np.clip(np.sum(R_gt[:, 2, :] * R_imu[:, 2, :], axis=1), -1.0, 1.0)
+    cos = np.clip(np.sum(R_gt[:, 2, :] * R_ref[:, 2, :], axis=1), -1.0, 1.0)
     return np.degrees(np.arccos(cos))
 
 
@@ -995,16 +1040,17 @@ def _attitude_summary(err: np.ndarray) -> dict | None:
 
 
 def window_attitude(access: SceneAccess, window: Window) -> dict | None:
-    """The GT-vs-IMU verdict for one segment window, without a build (for the
-    window tables). Numpy only, cached; None without GT or gravity alignment.
+    """The GT-vs-reference verdict for one segment window, without a build (for
+    the window tables). Numpy only, cached; None without GT or an independent
+    reference (:attr:`SceneAccess.attitude_reference`).
     """
     if window.kind != "segment" or not access.probe.has("gravity_align"):
         return None
 
     def work() -> dict | None:
-        ga = access.gravity_align
+        ref = access.attitude_reference
         frame_ts = access.frame_ts
-        if ga is None or frame_ts is None or not len(frame_ts):
+        if ref is None or frame_ts is None or not len(frame_ts):
             return None
         frames = np.arange(window.frame_start, min(window.frame_end, len(frame_ts)))
         if len(frames) == 0:
@@ -1012,29 +1058,29 @@ def window_attitude(access: SceneAccess, window: Window) -> dict | None:
         gt = resolve_poses(access, window, frame_ts[frames])
         if gt.source != "odometry":
             return None
-        return _attitude_summary(attitude_error_deg(*_attitudes(ga, window, gt)))
+        return _attitude_summary(attitude_error_deg(*_attitudes(ref, window, gt)))
 
     return access.cached(f"attitude_{window.key}", work)
 
 
-def attitude_vs_imu(scalars: dict[str, np.ndarray]) -> dict | None:
-    """The GT-vs-IMU attitude comparison the side panel reads, or None.
+def attitude_vs_reference(scalars: dict[str, np.ndarray]) -> dict | None:
+    """The GT-vs-reference attitude comparison the side panel reads, or None.
 
-    The IMU is independent of the odometry, so the gap shows GT attitude drift.
+    The reference is independent of the odometry, so the gap shows GT attitude drift.
     """
-    need = ("roll_deg_gt", "pitch_deg_gt", "roll_deg_imu", "pitch_deg_imu", "attitude_error_deg")
+    need = ("roll_deg_gt", "pitch_deg_gt", "roll_deg_ref", "pitch_deg_ref", "attitude_error_deg")
     if not all(k in scalars for k in need):
         return None
     err = np.asarray(scalars["attitude_error_deg"], dtype=np.float64)
     summary = _attitude_summary(err)
     if summary is None:
         return None
-    # JSON has no NaN (a resample gap, an IMU dropout): null, as every other series.
+    # JSON has no NaN (a resample gap, a reference dropout): null, as every other series.
     return {
         "gt_roll": _json_floats(scalars["roll_deg_gt"]),
         "gt_pitch": _json_floats(scalars["pitch_deg_gt"]),
-        "imu_roll": _json_floats(scalars["roll_deg_imu"]),
-        "imu_pitch": _json_floats(scalars["pitch_deg_imu"]),
+        "ref_roll": _json_floats(scalars["roll_deg_ref"]),
+        "ref_pitch": _json_floats(scalars["pitch_deg_ref"]),
         "error": _json_floats(err),
         "median_error": summary["median"],
         "p95_error": summary["p95"],
@@ -1260,7 +1306,7 @@ def build_scene(access: SceneAccess, window_key: str, opts: BuildOptions):
         "abs_times": abs_times.tolist(),
         "pose_source": gt.source,
         "pose_valid": gt.valid.tolist(),
-        "attitude": attitude_vs_imu(scalars),
+        "attitude": attitude_vs_reference(scalars),
         "scalar_names": scalar_names,
         "build": metadata,
         "available": {

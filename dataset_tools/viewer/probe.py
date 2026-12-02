@@ -13,6 +13,7 @@ import io
 import json
 import logging
 import os
+import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +31,7 @@ from .windows import span_fractions
 logger = logging.getLogger("dataset_tools.viewer.probe")
 
 #: Bump whenever ``SceneProbe``'s fields change, so older caches are discarded.
-PROBE_CACHE_FORMAT = 6
+PROBE_CACHE_FORMAT = 7
 #: Scenes probed at once: a cold probe is mostly listing per-frame directories,
 #: network-storage round trips that release the GIL (43 cold scenes on NFS: 69 s -> 6 s).
 PROBE_WORKERS = 16
@@ -95,6 +96,7 @@ ARTEFACTS: tuple[Artefact, ...] = (
     Artefact("odometry_segments", "odometry_segments.txt", "file", "Odometry segments", "independently anchored stretches of GT"),
     Artefact("transforms", "transforms.npy", "file", "Frame odometry", "(F, 4, 4) per-frame pose, one track for the scene"),
     Artefact("gravity_align", "gravity_align.npy", "file", "Gravity alignment", "(F, 3, 3) roll/pitch-removing rotation"),
+    Artefact("check_attitude", "check_attitude.npy", "file", "Check attitude", "(F, 3, 3) GNSS/INS roll and pitch, NaN where none"),
     Artefact("joint_states", "joint_states.npy", "file", "Joint states", "(T, 10) ts + wheel position/velocity/effort"),
     Artefact("joint_setpoints", "joint_setpoints.npy", "file", "Joint setpoints", "(T, 10) commanded wheel state"),
     Artefact("cmd_vel", "cmd_vel.npy", "file", "Command velocity", "(T, 7) ts + commanded twist"),
@@ -171,6 +173,11 @@ ARTEFACT_PURPOSE: dict[str, str] = {
         "built in that levelled frame, and the frame page reads the robot's attitude back out of "
         "this array."
     ),
+    "check_attitude": (
+        "The Fixposition GNSS/INS's roll and pitch at each frame, in the same levelled form as "
+        "gravity_align.npy, NaN where that stream had none. It does not depend on the ground truth, "
+        "so the viewer checks the ground truth's attitude against it."
+    ),
     "joint_states": (
         "What the wheels actually did: timestamp plus each wheel's position, velocity and effort, "
         "on their own clock rather than the frame clock. Wheel speed on the proprioception card "
@@ -235,7 +242,9 @@ ARTEFACTS_BY_KEY = {a.key: a for a in ARTEFACTS}
 COUNTED_DIRS = ("images", "clouds", "height_maps", "height_masks", "driven_similarity")
 
 #: Artefacts a complete scene may lack; their absence is not shown as missing.
-OPTIONAL_ARTEFACTS = frozenset({"driven_similarity", "cmd_vel", "time_align", "gnss_guard", "tf_pins"})
+OPTIONAL_ARTEFACTS = frozenset(
+    {"driven_similarity", "cmd_vel", "time_align", "gnss_guard", "tf_pins", "check_attitude"}
+)
 
 
 @dataclass
@@ -329,7 +338,7 @@ def probe_scene(scene_dir: Path, scene_id: str | None = None) -> SceneProbe:
         probe.counts["data_ts"] = count_lines(scene_dir / "data_ts.txt")
     if probe.present.get("pcd_ts"):
         probe.counts["pcd_ts"] = count_lines(scene_dir / "pcd_ts.txt")
-    for key in ("transforms", "joint_states", "joint_setpoints", "cmd_vel", "gravity_align", "gps"):
+    for key in ("transforms", "joint_states", "joint_setpoints", "cmd_vel", "gravity_align", "check_attitude", "gps"):
         if probe.present.get(key):
             shape = _npy_shape(scene_dir / ARTEFACTS_BY_KEY[key].relpath)
             if shape:
@@ -673,8 +682,9 @@ class DatasetRoot:
             # list(): a probe on another request thread may insert while this runs.
             "scenes": {sid: asdict(p) for sid, p in list(self._probe_cache.items())},
         }
-        # pid: two viewers on one root must not write into each other's tmp file.
-        tmp = self._probe_cache_path.with_suffix(f".{os.getpid()}.tmp")
+        # pid and thread: two viewers on one root, or two request threads, must
+        # not write into each other's tmp file.
+        tmp = self._probe_cache_path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
         try:
             tmp.write_text(json.dumps(payload))
             tmp.replace(self._probe_cache_path)

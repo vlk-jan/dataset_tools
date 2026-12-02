@@ -35,7 +35,7 @@ python3 -m venv .venv-viewer
 | `--max-frames N` | frames per viewing window: a backstop under `--max-seconds`, which normally decides (default `12000`) |
 | `--cache-dir DIR` | where built scenes are cached (default: `<root name>-<hash>` under `${XDG_CACHE_HOME:-~/.cache}/dataset_tools_viewer/`, one per root) |
 | `--clear-cache` | delete this root's cached probes and built scenes before starting, so everything is rebuilt |
-| `--cache-max-gb GB` | keep at most this much of built 3D windows on disk, the least recently used removed first (default `5`) |
+| `--cache-max-gb GB` | keep at most this much of built 3D windows on disk, the least recently used removed first (default `5`; checked after a build, at most once a minute) |
 | `--notes-dir DIR` | where reviewer notes are kept (default: `<root>/notes/`, so they travel with the dataset; `<cache-dir>/notes/` for a URL root) |
 | `--no-notes` | turn notes off entirely: none read, written or shown |
 | `--author NAME` | who new notes are from (default: `$USER`) |
@@ -235,7 +235,8 @@ driving. Below 2 Hz the rate is flagged.
 | `odometry.txt` | the robot body's animated pose |
 | `odometry_segments.txt` | the window list; the episode marker on the playback bar |
 | `transforms.npy` | a second, "frame-odometry ghost" body, plus the `wheel_odom_drift` plot |
-| `gravity_align.npy` | the attitude comparison and its plots; places each height map level in the world; levels the window (above) |
+| `gravity_align.npy` | the ground truth's roll and pitch plots; places each height map level in the world; levels the window (above); the attitude check's reference only when it is independent of the odometry (below) |
+| `check_attitude.npy` | the attitude check's reference: the GNSS/INS roll and pitch (below) |
 | `height_maps/` | the terrain surface, and a per-frame tile in the side panel |
 | `height_masks/` | the terrain's `validity` colour layer (weighted mean per cell), and its own panel tile |
 | `driven_similarity/` | the terrain's `driven` and `drivable` colour layers, and the **Driven & drivable** tile (DRIFT's product; see below) |
@@ -676,23 +677,46 @@ window on disk, so a note stored in there would be invisible until the next
 code change, or would rebuild every window it touched each time someone typed
 one.
 
-## Ground truth against the IMU
+## Ground truth against an independent attitude
 
-Levelling puts the ground truth's own attitude and the IMU's in the same frame,
-so the two become directly comparable — and the IMU does not depend on the
-odometry, which makes the gap between them a check rather than a restatement.
+Levelling puts the ground truth's own attitude and a reference attitude in the
+same frame, so the two become directly comparable. The gap between them is a
+check only when the reference does not depend on the odometry, so the viewer
+takes it from (`SceneAccess.attitude_reference`):
+
+- `check_attitude.npy`, the Fixposition GNSS/INS roll and pitch at each frame,
+  when the scene has it. Rows the GNSS/INS did not cover are NaN and are skipped.
+- otherwise `gravity_align.npy`, but only when `extract_meta.json` shows that it
+  came from another topic than the odometry (`args.imu` != `args.odom`). No
+  released root has that: v2.0-v2.2 took both from `/fixposition/odometry_enu`
+  and since v2.3 both come from `/odin1/odometry`, so the gap would be zero
+  whatever the ground truth did.
+- otherwise nothing: no verdict, rather than a green one that checks nothing.
+  That covers every root without `extract_meta.json`, v1.x included, even though
+  v1's `gravity_align.npy` (IMU roll/pitch, against FAST-LIO ground truth) was
+  independent.
+
+So a verdict shows only for scenes with `check_attitude.npy`, or with an
+`extract_meta.json` whose `args.imu` differs from `args.odom`. A
+`check_attitude.npy` or `gravity_align.npy` that is not a non-empty (F, 3, 3)
+stack, one per frame, is skipped with a warning. A single-frame window never
+gets a verdict: its ground-truth attitude is `gravity_align.npy` itself.
+
 The side panel carries it: per frame, roll and pitch from each source and the
 angle between the two up axes (`attitude_error_deg`, free of yaw and of the
 wrap a per-angle difference hits near ±180°); per window, the median and 95th
-percentile, with a verdict. `roll_deg_gt` / `roll_deg_imu` and their pitch
-counterparts plot side by side.
+percentile, with a verdict. `roll_deg_gt` / `roll_deg_ref` and their pitch
+counterparts plot side by side; `roll_deg_gt` and `pitch_deg_gt` plot without a
+reference too.
 
-Calibrated across this root: segments whose ground truth is sound sit under 11°
-from the IMU even on sustained steep slopes, and a segment whose ground truth
-has actually failed sits above 40°. The bands (`build.ATTITUDE_BANDS`) travel in
-`meta.json` rather than living in the front-end. A single frame's gap can be
-large honestly — a jolt the IMU catches and the interpolated ground truth smooths
-over — so the verdict is taken from the window, not the frame.
+Calibrated on v1, FAST-LIO ground truth against the IMU's roll and pitch:
+segments whose ground truth is sound sit under 11° from the reference even on
+sustained steep slopes, and a
+segment whose ground truth has actually failed sits above 40°. The bands
+(`build.ATTITUDE_BANDS`) travel in `meta.json` rather than living in the
+front-end. A single frame's gap can be large honestly — a jolt the reference
+catches and the interpolated ground truth smooths over — so the verdict is
+taken from the window, not the frame.
 
 The same verdict sits in the window tables of the scene page and the segment
 page, as a **GT attitude** column: the median gap in degrees, green, amber or
@@ -701,7 +725,7 @@ same code (`build.window_attitude` interpolates and levels the poses exactly as
 a build does, then `build.attitude_error_deg` reads the gap), so the number in
 the table is the number the panel will show once the window is opened. A
 scene with more than 200 windows on one page shows dashes instead, and a
-window with no ground truth or no `gravity_align.npy` has nothing to compare.
+window with no ground truth or no independent reference has nothing to compare.
 
 A window splats ~80 height maps 12.8 m across along a path a few tens of metres
 long, so every terrain cell is covered by dozens of them. Their contributions
@@ -874,7 +898,7 @@ Dataset roots usually live on contended network storage, so:
   (`VIEWER_COMPRESS=0` turns it off): a 3D window's ~26 MB of blobs and JSON
   cross it as ~10 MB, which pays below ~100 Mbit/s and costs on wired gigabit.
 - Opening a window starts building the next one in the background, with the
-  same build options, so paging with <kbd>]</kbd> does not wait. A scene page
+  same build options (one such build at a time), so paging with <kbd>]</kbd> does not wait. A scene page
   likewise starts its first window (default options; one such build at a time),
   so a first 3D open finds it built or under way. It takes the
   same per-window lock a request would, so paging early joins the build rather
@@ -942,7 +966,7 @@ weights what it can, but it cannot correct the ground truth. A robot that keeps
 a steady few centimetres of clearance and then lifts off over a stretch is
 showing `odometry.txt` drifting in z: the terrain under it was built from the
 height maps of frames whose poses had drifted differently. Check the `pose_z`
-plot against `pitch_deg_imu` — a climb with no pitch behind it did not happen, and
+plot against `pitch_deg_ref` (or `pitch_deg_gt`) — a climb with no pitch behind it did not happen, and
 the episode is an odometry failure rather than a viewer artefact.
 
 **Every window rebuilds once after an upgrade.** The bundle cache is keyed by

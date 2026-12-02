@@ -754,7 +754,7 @@ def file_sizes(access: SceneAccess) -> dict[str, int]:
 #: The file card's rows: what each artefact is for, in the order a reader asks.
 FILE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Per frame", ("images", "clouds", "height_maps", "height_masks", "driven_similarity",
-                   "data_ts", "pcd_ts", "transforms", "gravity_align")),
+                   "data_ts", "pcd_ts", "transforms", "gravity_align", "check_attitude")),
     ("Ground truth", ("odometry", "odometry_segments")),
     ("Robot & GNSS", ("joint_states", "joint_setpoints", "cmd_vel", "gps")),
     ("Calibration", ("camera_intrinsics", "camera_info", "T_cam_to_base")),
@@ -762,7 +762,7 @@ FILE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )  # fmt: skip
 
 #: Arrays with one row per frame, whose count is read against the frame count.
-_PER_FRAME_FILES = ("data_ts", "pcd_ts", "transforms", "gravity_align")
+_PER_FRAME_FILES = ("data_ts", "pcd_ts", "transforms", "gravity_align", "check_attitude")
 #: Arrays on their own clock, whose count is read as a rate over the scene.
 _TIME_SERIES = ("joint_states", "joint_setpoints", "cmd_vel", "gps")
 

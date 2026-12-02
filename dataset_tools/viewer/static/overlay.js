@@ -44,7 +44,7 @@ let available = {};
 let lastFrame = -1;
 /** SimView once the panel is wired to it; false if that failed. */
 let sv = null;
-/** meta.attitude once the window has one: absent without gravity_align.npy. */
+/** meta.attitude once the window has one: absent without an independent reference. */
 let attitude = null;
 
 /** Legend rows by colour-mode name, for highlighting the active one. */
@@ -179,7 +179,7 @@ function setAttitudeText(el, text, cls) {
   if (cls) el.classList.add(cls);
 }
 
-/* Window-wide GT-vs-IMU verdict: a single frame's gap can be large for an
+/* Window-wide GT-vs-reference verdict: a single frame's gap can be large for an
  * honest reason (a jolt the interpolated GT smooths over). */
 function setupAttitude() {
   attitude = meta.attitude || null;
@@ -187,13 +187,13 @@ function setupAttitude() {
   const median = attitude.median_error;
   const cls = attitudeClass(median);
   const verdict = {
-    "dt-att-ok": "The ground truth's own attitude tracks the IMU, so roll and pitch here can be read as real.",
-    "dt-att-warn": "The ground truth's attitude is wandering from the IMU. Read roll and pitch with suspicion.",
-    "dt-att-bad": "The ground truth's attitude has diverged from the IMU. This window's orientation is not trustworthy, whatever the motion looks like.",
+    "dt-att-ok": "The ground truth's own attitude tracks the reference, so roll and pitch here can be read as real.",
+    "dt-att-warn": "The ground truth's attitude is wandering from the reference. Read roll and pitch with suspicion.",
+    "dt-att-bad": "The ground truth's attitude has diverged from the reference. This window's orientation is not trustworthy, whatever the motion looks like.",
   }[cls];
   els.attVerdict.textContent =
     `${verdict} Median gap ${median.toFixed(1)}\u00b0 over the window, 95th percentile ` +
-    `${attitude.p95_error.toFixed(1)}\u00b0. The IMU is independent of the odometry.`;
+    `${attitude.p95_error.toFixed(1)}\u00b0. The reference is independent of the odometry.`;
   els.attitude.hidden = false;
   if (cls !== "dt-att-ok") els.attitude.open = true;
 }
@@ -209,8 +209,8 @@ function showAttitude(index) {
   const gap = attitude.error[index];
   setAttitudeText(els.attNow, deg(gap), attitudeClass(gap));
   setAttitudeText(els.attErr, deg(gap), attitudeClass(gap));
-  els.attRoll.textContent = `${deg(attitude.gt_roll[index])} GT / ${deg(attitude.imu_roll[index])} IMU`;
-  els.attPitch.textContent = `${deg(attitude.gt_pitch[index])} GT / ${deg(attitude.imu_pitch[index])} IMU`;
+  els.attRoll.textContent = `${deg(attitude.gt_roll[index])} GT / ${deg(attitude.ref_roll[index])} ref`;
+  els.attPitch.textContent = `${deg(attitude.gt_pitch[index])} GT / ${deg(attitude.ref_pitch[index])} ref`;
 }
 
 /* Wire the ghost toggle to SimView. The ghost is built hidden (build.py). */

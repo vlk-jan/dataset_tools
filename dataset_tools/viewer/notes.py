@@ -8,6 +8,7 @@ root still reads its notes; only writing is refused, with the reason shown.
 from __future__ import annotations
 
 import getpass
+import hashlib
 import json
 import logging
 import os
@@ -112,8 +113,8 @@ def _clean_verdict(value: object) -> str:
     return verdict
 
 
-def _note_from_json(entry: dict) -> Note | None:
-    """One stored entry, or None when malformed (the rest still load)."""
+def _note_from_json(entry: dict, index: int) -> Note | None:
+    """One stored entry (``index`` in its file), or None when malformed (the rest still load)."""
     try:
         start, end = _clamp_range(entry.get("frames"), None)
     except ValueError:
@@ -122,7 +123,9 @@ def _note_from_json(entry: dict) -> Note | None:
     if not text:
         return None
     return Note(
-        id=str(entry.get("id") or secrets.token_hex(3)),
+        # A hand-written entry without an id gets one from its content and position (two copies
+        # differ), the same on every read.
+        id=str(entry.get("id") or hashlib.sha1(json.dumps([index, entry], sort_keys=True).encode()).hexdigest()[:6]),
         frame_start=start,
         frame_end=end,
         topic=_clean_topic(entry.get("topic")),
@@ -266,7 +269,7 @@ class NoteStore:
             if strict:
                 raise NotesUnreadable(path, "holds no list of notes")
             return [], stale
-        parsed = [_note_from_json(e) if isinstance(e, dict) else None for e in entries]
+        parsed = [_note_from_json(e, i) if isinstance(e, dict) else None for i, e in enumerate(entries)]
         if strict and None in parsed:
             raise NotesUnreadable(path, "has entries this viewer cannot read")
         notes = [n for n in parsed if n]

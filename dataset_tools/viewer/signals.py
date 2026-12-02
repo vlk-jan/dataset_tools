@@ -299,7 +299,7 @@ def signal_charts(
                     {"label": "roll", "cls": "s1", "values": resample(ts[:n], np.degrees(roll), t0, t1)},
                     {"label": "pitch", "cls": "s2", "values": resample(ts[:n], np.degrees(pitch), t0, t1)},
                 ],
-                "From the IMU (gravity_align.npy): absolute, against gravity.",
+                "From gravity_align.npy, the levelling attitude (the Odin1 odometry's since v2.3): absolute, against gravity.",
             )
         )
 

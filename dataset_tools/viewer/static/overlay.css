@@ -183,7 +183,7 @@ a.dt-winstep:hover { background: var(--line); color: var(--fg); text-decoration:
 .dt-save { color: var(--fg-2); background: var(--accent-soft); border-color: var(--accent-line); }
 .dt-notes .dt-hint { margin-top: 6px; }
 
-/* Ground truth attitude vs the (independent) IMU. */
+/* Ground truth attitude vs an independent reference. */
 .dt-att-grid {
   display: grid; grid-template-columns: auto 1fr; gap: 2px var(--sp-3);
   margin: 5px 0 6px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums;

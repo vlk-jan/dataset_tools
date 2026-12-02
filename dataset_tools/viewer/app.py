@@ -95,6 +95,8 @@ SCENE_ASSET_RE = re.compile(r"^/api/scene/(\d+)/(frame/\d+/[a-z]+\.(jpg|png|json
 WINDOW_KEY_RE = re.compile(r"^(seg\d+(\.\d+)?|raw(\.\d+)?|frame\d+)$")
 #: Scene handles kept at once, least recently used dropped first.
 CACHE_SCENES = 4
+#: Seconds between two walks of the bundle cache for eviction.
+EVICT_INTERVAL = 60.0
 
 
 def _warm_build_imports() -> None:
@@ -117,22 +119,32 @@ class ViewerState:
         self.max_seconds = max_seconds
         self.cache_max_bytes = cache_max_bytes
         self._access: OrderedDict[str, SceneAccess] = OrderedDict()
+        self._access_lock = threading.Lock()
         self._locks: dict[str, asyncio.Lock] = {}
         self.bundle_dir = root.cache_dir / BUNDLE_DIR_NAME
         self.bundle_dir.mkdir(parents=True, exist_ok=True)
         #: The scene page's prefetch of its first window; one at a time, so
         #: clicking through scenes does not queue a build per page.
         self.scene_prefetch: asyncio.Future | None = None
+        #: The view page's prefetch of the next window, one at a time likewise.
+        self.view_prefetch: asyncio.Future | None = None
+        #: When ``_evict_bundles`` may next walk the cache (``time.monotonic``).
+        self.next_evict = 0.0
 
     def access(self, scene_id: str) -> SceneAccess:
         """A cached (LRU) per-scene handle, renewed when the scene directory changed."""
-        cached = self._access.pop(scene_id, None)
+        # Probe outside the lock, the handle staying cached meanwhile: requests in
+        # other threads must not find it gone and rebuild a cold one.
         probe = self.root.probe(scene_id)
-        if cached is None or probe is not cached.probe:
-            cached = SceneAccess(self.root, scene_id, probe, self.max_frames, self.max_seconds)
-        self._access[scene_id] = cached
-        while len(self._access) > CACHE_SCENES:
-            self._access.popitem(last=False)
+        with self._access_lock:
+            cached = self._access.get(scene_id)
+            if cached is None or probe is not cached.probe:
+                cached = self._access[scene_id] = SceneAccess(
+                    self.root, scene_id, probe, self.max_frames, self.max_seconds
+                )
+            self._access.move_to_end(scene_id)
+            while len(self._access) > CACHE_SCENES:
+                self._access.popitem(last=False)
         return cached
 
     def lock(self, key: str) -> asyncio.Lock:
@@ -513,9 +525,10 @@ def create_app(
             head,
             f"Scene {scene_id} {window_key} - 3D view",
         )
-        if prefetch and next_window is not None:
+        busy = state.view_prefetch is not None and not state.view_prefetch.done()
+        if prefetch and next_window is not None and not busy:
             # Prebuild the next window under the same per-bundle lock; errors are swallowed.
-            asyncio.ensure_future(_prefetch(state, scene_id, next_window.key, opts.cache_key()))
+            state.view_prefetch = asyncio.ensure_future(_prefetch(state, scene_id, next_window.key, opts.cache_key()))
         return HTMLResponse(page)
 
     # ------------------------------------------------------------------- api
@@ -596,9 +609,10 @@ def create_app(
         access = await _access_or_404(state, scene_id)
         if slot not in THUMB_SLOTS:
             raise HTTPException(404, f"no thumbnail slot {slot!r}")
-        stored = root.atlas_thumb(scene_id, slot)
+        # Off the event loop: on a URL root the stored thumbnail is a download.
+        stored = await run_in_threadpool(root.atlas_thumb, scene_id, slot)
         if stored is not None:
-            return FileResponse(remote.local(stored), media_type="image/jpeg")
+            return FileResponse(await run_in_threadpool(remote.local, stored), media_type="image/jpeg")
 
         n_frames = access.probe.n_frames
         if not n_frames or not access.probe.has("images"):
@@ -894,8 +908,10 @@ async def _ensure_bundle(state: ViewerState, scene_id: str, window_key: str, opt
     lock per bundle key, so concurrent fetches share one build)."""
     access = await _access_or_404(state, scene_id)
     window = await run_in_threadpool(access.window, window_key)
-    if window is not None:
-        window_key = window.key  # one bundle per window, however its key was spelled (frame3, frame00003)
+    if window is None:
+        # Before taking a lock: each key would leave one behind for good.
+        raise HTTPException(404, f"scene {scene_id} has no window {window_key!r}")
+    window_key = window.key  # one bundle per window, however its key was spelled (frame3, frame00003)
     dest = _bundle_path(state, scene_id, window_key, opts_key)
     data = access.probe.fingerprint
     if await run_in_threadpool(_bundle_is_current, dest, window, data):
@@ -916,10 +932,13 @@ async def _ensure_bundle(state: ViewerState, scene_id: str, window_key: str, opt
             meta["build"]["data"] = data
             # The browser's JSON parser rejects a bare NaN: better to fail here, in the log.
             (dest / "meta.json").write_text(json.dumps(meta, allow_nan=False))
-            try:
-                _evict_bundles(state.bundle_dir, dest, state.cache_max_bytes)
-            except Exception:  # noqa: BLE001 - housekeeping must not fail the build it follows
-                logger.exception("cache eviction failed")
+            # The walk stats every cached file: at most once a minute, a soft limit is fine with that.
+            if time.monotonic() >= state.next_evict:
+                state.next_evict = time.monotonic() + EVICT_INTERVAL
+                try:
+                    _evict_bundles(state.bundle_dir, dest, state.cache_max_bytes)
+                except Exception:  # noqa: BLE001 - housekeeping must not fail the build it follows
+                    logger.exception("cache eviction failed")
             logger.info(
                 "built %s/%s in %.1fs (%d blobs, %.1f MB)",
                 scene_id,
