@@ -36,6 +36,14 @@ MIN_TURN_DEG = 15.0
 N_VECTORS = 600
 
 
+class TooFewTranslations(RuntimeError):
+    """A scene that does not register enough travel to measure; :func:`main` exits with :data:`EXIT_TOO_FEW`."""
+
+
+#: The exit code of ``measure`` for a scene it cannot measure (any other failure exits 1).
+EXIT_TOO_FEW = 3
+
+
 def _kabsch(P: np.ndarray, Q: np.ndarray) -> np.ndarray:
     """The rotation C minimising sum |P_i - C Q_i|^2."""
     U, _, Vt = np.linalg.svd(Q.T @ P)
@@ -98,13 +106,17 @@ def measure(scene_dir: Path) -> dict:
             continue
         if dist > 1.0:
             P.append(Tp[:3, 3]), Q.append(Tc[:3, 3])
-            if np.linalg.norm(Tp[:2, 3]) > 1.0:
+            xy = float(np.linalg.norm(Tp[:2, 3]))
+            # The elevation change is pitch * cos(heading): reversing flips its sign, so
+            # divide it out, and skip sideways travel (beyond 45 deg), where it vanishes.
+            cos_heading = Tp[0, 3] / xy if xy > 1.0 else 0.0
+            if abs(cos_heading) > math.cos(math.radians(45)):
                 el = lambda v: math.degrees(math.atan2(v[2], np.linalg.norm(v[:2])))  # noqa: E731
-                elev.append(el(Tc[:3, 3]) - el(Tp[:3, 3]))
+                elev.append((el(Tc[:3, 3]) - el(Tp[:3, 3])) / cos_heading)
         if turn > 10:
             P.append(4 * _axis(Tp[:3, :3])), Q.append(4 * _axis(Tc[:3, :3]))
     if len(elev) < 30:
-        raise RuntimeError(f"{scene_dir}: only {len(elev)} registered translations, too few to measure")
+        raise TooFewTranslations(f"{scene_dir}: only {len(elev)} registered translations, too few to measure")
     P, Q = np.array(P), np.array(Q)
     K = _kabsch(P, Q)
     boot = np.array([rpy_deg(_kabsch(P[i], Q[i])) for i in (rng.integers(len(P), size=len(P)) for _ in range(50))])
@@ -197,8 +209,16 @@ def main(argv: list[str] | None = None) -> int:
         )
     if a.action == "measure":
         fits = json.loads(a.fits.read_text()) if a.fits.exists() else {}
+        skipped = []
         for s in a.scenes:
-            fits[s] = measure(a.root / s)
+            try:
+                fits[s] = measure(a.root / s)
+            except TooFewTranslations as e:
+                print(e, file=sys.stderr)
+                skipped.append(s)
+                if fits.pop(s, None) is not None:  # a stale fit from an earlier run must not be applied
+                    a.fits.write_text(json.dumps(fits, indent=1))
+                continue
             f = fits[s]
             print(
                 f"{s} roll {f['roll_deg']:+.2f} pitch {f['pitch_deg']:+.2f} deg | kabsch {np.round(f['kabsch_rpy_deg'], 2)} "
@@ -206,9 +226,15 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
             a.fits.write_text(json.dumps(fits, indent=1))
+        if skipped:
+            print(f"not measured (too little travel): {' '.join(skipped)}", file=sys.stderr)
+            return EXIT_TOO_FEW
         return 0
     fits = json.loads(a.fits.read_text())
     for s in a.scenes:
+        if s not in fits:
+            print(f"{s}: not in {a.fits}, skipped", file=sys.stderr)
+            continue
         apply(a.root / s, fits[s], a.note)
         print(f"{s} applied roll {fits[s]['roll_deg']:+.2f} pitch {fits[s]['pitch_deg']:+.2f} deg", flush=True)
     return 0
