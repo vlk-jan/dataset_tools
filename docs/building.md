@@ -109,6 +109,14 @@ published unless
 Logs go to `slurm/slurm_out/`. `SIF` and `REPO` override the container image
 and the checkout; `slurm/README.md` lists every site-specific value.
 
+## Anonymize (a published root)
+
+A root that will be published goes through [Anonymization](anonymization.md)
+first: `slurm/anonymize.batch` writes an anonymized copy of an extracted root
+(images replaced, everything else linked), `slurm/anon_check.batch` checks it,
+and the copy is then finalised below with a spec that carries an
+`anonymization` block (e.g. `docs/releases/v2_6.json`).
+
 ## 3. Finalise the root
 
 On the login node, not through `sbatch`:

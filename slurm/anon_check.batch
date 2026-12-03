@@ -1,0 +1,42 @@
+#!/bin/bash
+#SBATCH --job-name=helhest_anon_check
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=16
+#SBATCH --gres=gpu:1
+#SBATCH --mem=32G
+#SBATCH --time=3-00:00:00
+#SBATCH --partition=gpulong
+#SBATCH --output=slurm/slurm_out/anon_check_%A_%a.out
+#
+# The release gate for one scene per array task (helhest-anonymize check): every frame hashed and its fills
+# inspected against the source, RERUN random source frames re-detected (the record's scores must come back),
+# and every frame (RESIDUAL=-1, the default) through the independent detectors (CenterFace, a YOLOv9 plate
+# detector). Hits outside the fills land in OUT/<scene>/residual.csv with the frames outlined, to review.
+#
+#   WEIGHTS=/mnt/personal/$USER/egoblur sbatch --array=0-35 slurm/anon_check.batch DST_ROOT SRC_ROOT OUT_DIR
+#
+# REVIEWED=<csv> passes a residual.csv with verdicts: rows marked fp are not reported again. The exit code
+# is 0 only when the scene has no error; residual detections are warnings and only need a review.
+set -uo pipefail
+
+DST=${1:?usage: WEIGHTS=DIR sbatch --array=N-M slurm/anon_check.batch DST_ROOT SRC_ROOT OUT_DIR}
+SRC=${2:?usage: WEIGHTS=DIR sbatch --array=N-M slurm/anon_check.batch DST_ROOT SRC_ROOT OUT_DIR}
+OUT=${3:?usage: WEIGHTS=DIR sbatch --array=N-M slurm/anon_check.batch DST_ROOT SRC_ROOT OUT_DIR}
+WEIGHTS=${WEIGHTS:?set WEIGHTS to the EgoBlur Gen2 model directory}
+REPO=${REPO:-${SLURM_SUBMIT_DIR:-$PWD}}
+. "$REPO/slurm/common.sh" || { echo "not a dataset_tools checkout: $REPO -- submit from the repository root"; exit 1; }
+PY="$REPO/.venv-anon/bin/python"
+export HF_HOME=${HF_HOME:-/mnt/personal/$USER/hf_cache}
+BINDS="--bind /mnt/personal --bind /mnt/data --bind $WEIGHTS"
+scene=$(printf "%04d" "$SLURM_ARRAY_TASK_ID")
+mkdir -p "$OUT/$scene"
+
+echo "[$(date '+%F %T')] $scene check $DST against $SRC"
+singularity exec --nv $BINDS "$SIF" env HF_HOME="$HF_HOME" HF_HUB_OFFLINE=1 PYTHONPATH="$REPO" \
+    "$PY" -m dataset_tools.anonymize check "$DST" --scenes "$scene" --source "$SRC" --all \
+    --rerun "${RERUN:-200}" --weights "$WEIGHTS" --residual "${RESIDUAL:--1}" \
+    ${REVIEWED:+--reviewed "$REVIEWED"} --out "$OUT/$scene"
+rc=$?
+echo "[$(date '+%F %T')] $scene finished, exit $rc"
+exit $rc

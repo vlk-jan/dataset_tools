@@ -22,6 +22,7 @@ Optional extras:
 | `build` | `open3d` | `helhest-odom-frame measure` (part of building a release root). The Linux wheel requires glibc 2.29 or newer. |
 | `test` | `pytest`, `httpx` | Running the test suite |
 | `viewer` | FastAPI, uvicorn, Jinja2, SimView, torch | `helhest-viewer` (see below) |
+| `anon` | EgoBlur, transformers, onnxruntime, deface, open-image-models | `helhest-anonymize` detection and checks; install into its own `.venv-anon` (see [Anonymization](anonymization.md#setup)) |
 
 ## Viewer
 

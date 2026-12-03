@@ -58,6 +58,7 @@ PROSE_KEYS = (
     "terrain_notes",
     "open_items",
     "not_present",
+    "anonymization",
 )
 TILT_REPORT_DEG = 60.0
 
@@ -379,6 +380,16 @@ def build_readme(manifest: dict, spec: dict) -> str:
             f"- **tilted past {TILT_REPORT_DEG:.0f} deg** (the robot tipped or on its back; kept, gated out of the lists): "
             + "; ".join(f"{s} ({v['count']} frames)" for s, v in tilted.items())
         )
+    if anon := manifest.get("anonymization"):
+        parts += ["", "## Anonymization", "", anon.get("summary") or "", ""]
+        if audit := anon.get("audit"):
+            parts.append(
+                f"Human audit: {audit.get('frames')} frames drawn at random, {audit.get('leaks')} with an identifiable "
+                f"face or readable plate; {audit.get('confidence', 0.95):.0%} upper bound on the share of frames that "
+                f"leak: {audit.get('leak_rate_upper', float('nan')):.2%}."
+            )
+        if contact := anon.get("takedown"):
+            parts.append(f"Takedown requests: {contact}")
     if items := manifest.get("open_items"):
         parts += ["", "## Open items", ""] + [f"- {x}" for x in items]
     return "\n".join(parts) + "\n"

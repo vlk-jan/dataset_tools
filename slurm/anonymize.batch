@@ -1,0 +1,47 @@
+#!/bin/bash
+#SBATCH --job-name=helhest_anon
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=8
+#SBATCH --gres=gpu:1
+#SBATCH --mem=48G
+#SBATCH --time=3-00:00:00
+#SBATCH --partition=gpulong
+#SBATCH --output=slurm/slurm_out/anon_%A_%a.out
+#
+# Anonymize one scene per array task (helhest-anonymize run): faces and plates (EgoBlur Gen2), the heads of
+# people (RT-DETR), on the full frame and on 2x2 and 3x3 tiles. Reads SRC/<scene>, writes DST/<scene> as a
+# real directory (images + anonymization record, everything else linked), then checks every frame of it
+# against the source (helhest-anonymize check --all --source).
+#
+#   WEIGHTS=/mnt/personal/$USER/egoblur sbatch --array=0-35 slurm/anonymize.batch SRC_ROOT DST_ROOT
+#
+# Array index = scene number. WEIGHTS: the directory holding ego_blur_face_gen2.jit and ego_blur_lp_gen2.jit.
+# ANON_ARGS passes options, e.g. ANON_ARGS="--set face=0.2 --manual docs/anon_manual.csv". A scene whose
+# record already matches is skipped; changed selection settings or manual boxes rewrite its images from the
+# recorded detections without detecting again (a few minutes per scene).
+#
+# Needs <repo>/.venv-anon (docs/anonymization.md) and the RT-DETR weights in $HF_HOME: compute nodes may have
+# no internet, so fetch them once on the login node first (the same command, see docs/anonymization.md).
+set -uo pipefail
+
+SRC=${1:?usage: WEIGHTS=DIR sbatch --array=N-M slurm/anonymize.batch SRC_ROOT DST_ROOT}
+DST=${2:?usage: WEIGHTS=DIR sbatch --array=N-M slurm/anonymize.batch SRC_ROOT DST_ROOT}
+WEIGHTS=${WEIGHTS:?set WEIGHTS to the EgoBlur Gen2 model directory}
+REPO=${REPO:-${SLURM_SUBMIT_DIR:-$PWD}}
+. "$REPO/slurm/common.sh" || { echo "not a dataset_tools checkout: $REPO -- submit from the repository root"; exit 1; }
+PY="$REPO/.venv-anon/bin/python"
+export HF_HOME=${HF_HOME:-/mnt/personal/$USER/hf_cache}
+BINDS="--bind /mnt/personal --bind /mnt/data --bind $WEIGHTS"
+scene=$(printf "%04d" "$SLURM_ARRAY_TASK_ID")
+[ -d "$SRC/$scene/images" ] || { echo "$scene: no images at $SRC/$scene"; exit 1; }
+run() { singularity exec --nv $BINDS "$SIF" env HF_HOME="$HF_HOME" HF_HUB_OFFLINE=1 PYTHONPATH="$REPO" "$PY" "$@"; }
+
+echo "[$(date '+%F %T')] $scene anonymize $SRC -> $DST"
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+run -m dataset_tools.anonymize run "$SRC" "$DST" --scenes "$scene" --weights "$WEIGHTS" ${ANON_ARGS:-} \
+    || { echo "$scene: anonymization failed"; exit 3; }
+echo "[$(date '+%F %T')] $scene check"
+run -m dataset_tools.anonymize check "$DST" --scenes "$scene" --source "$SRC" --all \
+    || { echo "$scene: check failed"; exit 4; }
+echo "[$(date '+%F %T')] $scene finished"

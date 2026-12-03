@@ -50,6 +50,10 @@ viewer = [
     # override for direct dependencies, not for simview's transitive torch.
     "torch",
 ]
+# helhest-anonymize's detectors (dataset_tools.anonymize): EgoBlur Gen2 faces and plates (its package pins
+# torch and Python < 3.13), RT-DETR people through transformers, and the independent checkers (deface's
+# CenterFace, open-image-models' plates). Install into its own .venv-anon, never into .venv.
+anon = ["egoblur==2.0.1", "transformers>=4.47", "onnxruntime>=1.17", "onnx>=1.15", "deface>=1.5", "open-image-models>=0.4"]
 
 # The viewer builds scenes on the CPU; the default Linux torch wheel drags in
 # ~3 GB of CUDA libraries it never uses. Elsewhere (macOS) PyPI's wheel is used.
@@ -80,6 +84,7 @@ helhest-odom-frame = "dataset_tools.odom_frame:main"
 helhest-heightmap = "dataset_tools.heightmap:main"
 helhest-keyframes = "dataset_tools.keyframes:main"
 helhest-release = "dataset_tools.release:main"
+helhest-anonymize = "dataset_tools.anonymize:main"
 
 [tool.setuptools]
 packages = ["dataset_tools", "dataset_tools.extract", "dataset_tools.viewer"]

@@ -10,6 +10,7 @@ Every tool is a command installed with the package. Run any of them with
 | [`helhest-heightmap`](#helhest-heightmap) | Generates height maps and validity masks from a scene's clouds |
 | [`helhest-keyframes`](#helhest-keyframes) | Generates keyframe lists for a root |
 | [`helhest-release`](#helhest-release) | Generates root-level release files from a specification |
+| [`helhest-anonymize`](anonymization.md) | Fills faces, licence plates and heads in a root's images, and checks it |
 | [`helhest-validate`](#helhest-validate) | Validates scenes and complete roots |
 | [`helhest-viewer`](viewer.md) | Browses a root in a web browser |
 | [`helhest-disk-usage`](#helhest-disk-usage) | Summarises disk usage per scene and modality |

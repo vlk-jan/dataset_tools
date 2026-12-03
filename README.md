@@ -15,6 +15,7 @@ library, so **no ROS installation is required**.
 | [Installation](https://vlk-jan.github.io/dataset_tools/installation/) | the extraction and viewer virtualenvs, the cluster container, the cloudini decoder |
 | [Tools](https://vlk-jan.github.io/dataset_tools/tools/) | every `helhest-*` command and its options |
 | [Building a release root](https://vlk-jan.github.io/dataset_tools/building/) | bag list and spec, the Slurm jobs, the same without Slurm |
+| [Anonymization](https://vlk-jan.github.io/dataset_tools/anonymization/) | faces, plates and heads filled before a release, the record, the checks and the audit |
 | [Dataset layout](https://vlk-jan.github.io/dataset_tools/dataset/) | a root's scenes and files, frames, ground truth, clocks, the recordings |
 | [Viewer](https://vlk-jan.github.io/dataset_tools/viewer/) | browsing a root locally, on the cluster, or from a web server |
 
@@ -45,6 +46,7 @@ the odometry-frame rotation, height maps, keyframe lists and a manifest; see
 | `dataset_tools/heightmap.py` | `helhest-heightmap` | height maps and validity masks from a scene's clouds |
 | `dataset_tools/keyframes.py` | `helhest-keyframes` | the root's keyframe lists (all / train / held out) |
 | `dataset_tools/release.py` | `helhest-release` | a release's root-level files from its spec in `docs/releases/` |
+| `dataset_tools/anonymize.py` | `helhest-anonymize` | fill faces, plates and heads in a root's images; check, sample, evaluate (needs the `anon` extra) |
 | `dataset_tools/validate_scene.py` | `helhest-validate` | check extracted scenes and whole roots |
 | `dataset_tools/viewer/` | `helhest-viewer` | browse a root in a web browser |
 | `dataset_tools/disk_usage.py` | `helhest-disk-usage` | bytes per scene and modality, for the viewer |

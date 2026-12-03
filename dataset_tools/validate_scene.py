@@ -9,7 +9,9 @@ Structural problems are errors (non-zero exit), data-quality findings are
 warnings (failures under ``--strict``), and notable non-defects are INFO.
 Each message has a stable code; findings listed in a root's
 ``validation_expect.json`` (``{"expected": [["0008", "TILT"], ["*", "CLOUD_EMPTY"]]}``)
-are downgraded to INFO.
+are downgraded to INFO -- except the anonymization codes (``ANON_*``), which no file can silence.
+A scene with an anonymization record (``helhest-anonymize``) has it checked on a sample of its frames;
+``helhest-anonymize check`` checks every frame.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dataset_tools import image_format
+from dataset_tools import anonymize, image_format
 from dataset_tools.extract.scene_io import DERIVED_DIRS, source_bag
 from dataset_tools.extract.sync import interpolate_poses
 from dataset_tools.gnss_guard import MAX_SPEED
@@ -768,6 +770,9 @@ def validate_scene(
     if "data_ts.txt" in timestamps and np.isfinite(timestamps["data_ts.txt"]).all():
         check_frame_gaps(report, timestamps["data_ts.txt"])
     check_provenance(report, scene_dir)
+    if anonymize.has_record(scene_dir):
+        for severity, code, text in anonymize.check_scene(scene_dir, max(n_sample, 8)):
+            report.add(severity, code, text)
 
     if counts:
         distinct = set(counts.values())
@@ -799,7 +804,7 @@ def validate_scene(
 # Across the scenes of a root
 # ---------------------------------------------------------------------------
 def validate_root(root: Path, reports: Sequence[SceneReport]) -> list[Message]:
-    """Cross-scene checks: duplicate bags, manifest drift, keyframe lists, camera mount consistency."""
+    """Cross-scene checks: duplicate bags, manifest drift, keyframe lists, camera mount consistency, anonymization."""
     out: list[Message] = []
     by_bag: dict[str, list[str]] = {}
     for r in reports:
@@ -902,6 +907,7 @@ def validate_root(root: Path, reports: Sequence[SceneReport]) -> list[Message]:
                     f"(worst {worst}); the camera mount is one physical thing",
                 )
             )
+    out += [Message(*m) for m in anonymize.check_root(root, [r.path for r in reports])]
     return out
 
 
@@ -916,7 +922,7 @@ def apply_expected(reports: Sequence[SceneReport], expected: set[tuple[str, str]
     used: set[tuple[str, str]] = set()
     for r in reports:
         for m in r.messages:
-            if m.severity == INFO:
+            if m.severity == INFO or m.code.startswith("ANON_"):
                 continue
             for key in ((r.name, m.code), ("*", m.code)):
                 if key in expected:

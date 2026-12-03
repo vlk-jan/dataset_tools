@@ -53,7 +53,7 @@ same instant.
 
 | Path | Shape, dtype | Content |
 | --- | --- | --- |
-| `images/NNNNN.jpg` | JPEG, 1600 x 1296 | the camera's raw compressed JPEG bytes, unmodified |
+| `images/NNNNN.jpg` | JPEG, 1600 x 1296 | the camera's raw compressed JPEG bytes, unmodified; in an anonymized release, frames with filled regions are re-encoded (see [Anonymization](#anonymization)) |
 | `clouds/NNNNN.npy` | (N, 4) `float32` | x, y, z in metres and intensity, in `base_link`, deskewed onto the frame's instant. `N` varies; NaN and all-zero points are dropped. The robot's own body reflections are retained |
 | `height_maps/NNNNN.npz` | 128 x 128 `float64`, key `height_map` | terrain height in metres, gravity-aligned base frame, 0.1 m cells, ±6.4 m. Rows correspond to x forward, columns to y left |
 | `height_masks/NNNNN.npz` | 128 x 128 `uint8`, key `validity` | source of each cell's height: 0 extrapolated, 1 interpolated, 2 measured, 3 wheel contact |
@@ -100,6 +100,18 @@ first place to look when something in a scene seems wrong.
 | `tf_pins.txt` | fixed extrinsics used by the scene compared against what the bag itself published |
 | `odom_frame.txt` | the rotation applied to odometry by `helhest-odom-frame` |
 | `height_maps.json` | the configuration settings used to build height maps |
+| `anonymization.json`, `anonymization.npz` | in an anonymized release: what `helhest-anonymize` filled in every frame, with which models and settings, and the hash of every image (see [Anonymization](#anonymization)) |
+
+### Anonymization
+
+The camera images of a published root are anonymized: faces, licence plates
+and the heads of people are filled with a flat colour (the method, models and
+the human audit's result are in `manifest.json` -> `anonymization`).
+`anonymization.npz` -> `boxes` lists every filled rectangle as
+`frame, class, origin, score, x0, y0, x1, y1` (class 0 face, 1 plate, 2 head,
+3 added by hand), so a model can be kept from learning the fills. Do not try to
+re-identify anyone in the data. The private build roots keep the original
+images and are not published; see [Anonymization](anonymization.md).
 
 ## Coordinate frames
 

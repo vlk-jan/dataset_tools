@@ -59,6 +59,7 @@ exclude_docs: |
   !/installation.md
   !/tools.md
   !/building.md
+  !/anonymization.md
   !/dataset.md
   !/viewer.md
 
@@ -67,5 +68,6 @@ nav:
   - Installation: installation.md
   - Tools: tools.md
   - Building a release root: building.md
+  - Anonymization: anonymization.md
   - Dataset layout: dataset.md
   - Viewer: viewer.md

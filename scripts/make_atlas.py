@@ -254,16 +254,23 @@ def write_thumbs(
 ) -> tuple[int, int]:
     """Render this scene's thumbnails. Returns ``(written, skipped)``.
 
-    Skips a thumbnail whose frame and width are unchanged since the last run.
+    Skips a thumbnail whose frame and width are unchanged since the last run and that is newer than its
+    image (an image rewritten since, e.g. anonymized, gets its thumbnail redrawn).
     """
     old = previous.get("thumbs") if isinstance(previous.get("thumbs"), dict) else {}
     written = skipped = 0
     for slot, index in indexes.items():
         out = atlas_dir / "thumbs" / f"{access.scene_id}{slot}.jpg"
-        if out.is_file() and old.get(slot) == index and stored_width(out) == THUMB_WIDTH:
+        source = access.frame_path("images", index)
+        if (
+            out.is_file()
+            and old.get(slot) == index
+            and stored_width(out) == THUMB_WIDTH
+            and source.is_file()
+            and out.stat().st_mtime >= source.stat().st_mtime
+        ):
             skipped += 1
             continue
-        source = access.frame_path("images", index)
         if not source.is_file():
             available = sorted(access.available_frames("images"))
             if not available:
