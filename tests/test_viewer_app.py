@@ -1077,7 +1077,7 @@ def test_requests_during_a_probe_share_the_open_scene_handle(tmp_path, monkeypat
 def test_an_unknown_window_is_a_404_that_leaves_no_lock_behind(tmp_path):
     import asyncio
 
-    from fastapi import HTTPException
+    HTTPException = pytest.importorskip("fastapi").HTTPException
 
     from dataset_tools.viewer.app import _ensure_bundle
 
@@ -1091,6 +1091,7 @@ def test_an_unknown_window_is_a_404_that_leaves_no_lock_behind(tmp_path):
 def test_paging_through_view_pages_keeps_one_prefetch_in_flight(tmp_path, monkeypatch):
     import asyncio
 
+    pytest.importorskip("fastapi")
     from dataset_tools.viewer import app as app_mod
 
     started = []
