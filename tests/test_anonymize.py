@@ -237,7 +237,8 @@ def test_tiles_cover_the_image_and_map_detections_back():
 def test_evaluate_and_sample(roots, tmp_path):
     src, dst = roots
     labels = [{"scene": "0000", "frame": 0, "boxes": [(an.FACE, True, np.array(SQUARE, float))]}]
-    assert an.evaluate(dst, labels, {})["face"]["identifiable"]["recall"] == 1.0
+    report = json.loads(json.dumps(an.evaluate(dst, labels, {})))  # the CLI prints it as JSON
+    assert report["face"]["identifiable"]["recall"] == 1.0
     assert an.evaluate(dst, labels, {"face": 0.95})["face"]["all"]["recall"] == 0.0
 
     skip = tmp_path / "skip.txt"

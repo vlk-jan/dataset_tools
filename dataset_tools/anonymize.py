@@ -945,7 +945,7 @@ def evaluate(root: Path, labels: list[dict], overrides: dict, cover: float = 0.9
     report = {"frames": len(labels), "filled_fraction_mean": float(np.mean(filled_frac)) if filled_frac else 0.0}
 
     def recall(sub):
-        k, n = sum(c for *_, c in sub), len(sub)
+        k, n = int(sum(c for *_, c in sub)), len(sub)
         return {
             "n": n,
             "caught": k,
