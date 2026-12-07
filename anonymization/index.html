@@ -1,0 +1,1166 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Tools for extracting the HELHEST robot dataset from ROS 2 bags">
+      
+      
+        <meta name="author" content="Jan Vlk">
+      
+      
+        <link rel="canonical" href="https://vlk-jan.github.io/dataset_tools/anonymization/">
+      
+      
+        <link rel="prev" href="../building/">
+      
+      
+        <link rel="next" href="../dataset/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Anonymization - HELHEST dataset_tools</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#anonymizing-a-release" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="HELHEST dataset_tools" class="md-header__button md-logo" aria-label="HELHEST dataset_tools" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            HELHEST dataset_tools
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Anonymization
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="teal"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/vlk-jan/dataset_tools" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    vlk-jan/dataset_tools
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../installation/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Installation
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../tools/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Tools
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../building/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Building a release root
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Anonymization
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../dataset/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Dataset layout
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../viewer/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Viewer
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="HELHEST dataset_tools" class="md-nav__button md-logo" aria-label="HELHEST dataset_tools" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    HELHEST dataset_tools
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/vlk-jan/dataset_tools" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    vlk-jan/dataset_tools
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../building/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Building a release root
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Anonymization
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Anonymization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-it-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What it does
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-tune-on-labelled-frames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Tune on labelled frames
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-anonymize" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Anonymize
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Check
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-human-audit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Human audit
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-finalise-and-publish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Finalise and publish
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataset/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dataset layout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Viewer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-it-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What it does
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#setup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Setup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-tune-on-labelled-frames" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Tune on labelled frames
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-anonymize" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Anonymize
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Check
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-human-audit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Human audit
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-finalise-and-publish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Finalise and publish
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="anonymizing-a-release">Anonymizing a release<a class="headerlink" href="#anonymizing-a-release" title="Permanent link">&para;</a></h1>
+<p>A public root carries the camera images with every face, licence plate and the
+head of every detected person filled with a flat colour. <code>helhest-anonymize</code>
+builds that root from a private one, records what it did to every frame, and
+checks the result. The private build roots (<code>HELHEST_v2_3</code> ... <code>v2_5</code> and older)
+keep the originals and are never published.</p>
+<h2 id="what-it-does">What it does<a class="headerlink" href="#what-it-does" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Faces, licence plates</td>
+<td><a href="https://github.com/facebookresearch/EgoBlur">EgoBlur Gen2</a> (Meta; Apache-2.0 code and weights), one model each</td>
+</tr>
+<tr>
+<td>People</td>
+<td><a href="https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365">RT-DETR</a> R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 25 % of each person box, its central 80 %, is filled as the head; the body is kept. A person box whose top is a tile's edge, inside a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector</td>
+</tr>
+<tr>
+<td>Views</td>
+<td>every detector runs on the full frame and on 2x2 and 3x3 overlapping tiles (about 1.4x and 2x the full frame's scale after EgoBlur's 1200 px resize), so small faces are seen enlarged</td>
+</tr>
+<tr>
+<td>Selection</td>
+<td>per-detector score thresholds; gaps of up to 7 frames (0.5 s) in a track are bridged, and track ends are extended by 2 frames (1.2x the box); a box links only to one within 2x its size</td>
+</tr>
+<tr>
+<td>Fill</td>
+<td>each box dilated 1.15x, snapped outward to the 16 px JPEG block grid, and every connected region set to its mean colour: irreversible, and it decodes exactly flat, which the checks rely on</td>
+</tr>
+<tr>
+<td>Encoding</td>
+<td>a frame without boxes keeps the camera's bytes; a frame with boxes is re-encoded once at JPEG q95 4:2:0 (the camera's settings; about 0.2 grey levels mean change outside the boxes)</td>
+</tr>
+<tr>
+<td>Logos</td>
+<td>not filled: a logo is not personal data. The human audit looks for legible personal text (names, phone numbers) too; finds become manual boxes</td>
+</tr>
+</tbody>
+</table>
+<p>The per-scene record, <code>&lt;scene&gt;/anonymization.json</code> and <code>&lt;scene&gt;/anonymization.npz</code>,
+ships with the root:</p>
+<table>
+<thead>
+<tr>
+<th>Key (<code>.npz</code>)</th>
+<th>Shape</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src_sha256</code>, <code>out_sha256</code></td>
+<td>(F,) <code>S64</code></td>
+<td>SHA-256 of each source image and of the image in this root</td>
+</tr>
+<tr>
+<td><code>top_score</code></td>
+<td>(F, 3) <code>float32</code></td>
+<td>per frame, the highest raw score of the face, plate and person detectors in any view; NaN would mean a frame no detector saw</td>
+</tr>
+<tr>
+<td><code>candidates</code></td>
+<td>(C, 7) <code>float32</code></td>
+<td>every raw detection with score &gt;= 0.1, from every view (about 7 kB per frame compressed): <code>frame, detector (0 face, 1 plate, 2 person), score, x0, y0, x1, y1</code></td>
+</tr>
+<tr>
+<td><code>boxes</code></td>
+<td>(B, 8) <code>float32</code></td>
+<td>the filled boxes: <code>frame, class (0 face, 1 plate, 2 head, 3 manual), origin (0 detected, 1 bridged or extended), score, x0, y0, x1, y1</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>anonymization.json</code> holds the models (file SHA-256, model revision), the
+detection and selection settings, the manual boxes' digest and counts. A
+consumer that wants to keep filled pixels out of a loss builds the mask from
+<code>boxes</code>.</p>
+<p>Because the record keeps every candidate, changing a threshold or adding a
+manual box rewrites the images in minutes, with no detection: run the same
+<code>helhest-anonymize run</code> again with the new <code>--set</code> / <code>--manual</code>.</p>
+<h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
+<p><strong>Environment.</strong> A third virtual environment, apart from <code>.venv</code> (EgoBlur pins
+torch 2.9.1 and Python &lt; 3.13; on the cluster use the container's interpreter,
+as for <code>.venv</code>):</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>venv<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.12<span class="w"> </span>.venv-anon
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>--python<span class="w"> </span>.venv-anon<span class="w"> </span>-e<span class="w"> </span><span class="s2">".[anon,test]"</span>
+</span></code></pre></div>
+<p><strong>EgoBlur weights.</strong> Request them at
+<a href="https://www.projectaria.com/tools/egoblur">projectaria.com/tools/egoblur</a>
+(an email form), unzip <code>ego_blur_face_gen2.jit</code> and <code>ego_blur_lp_gen2.jit</code> into
+one directory, e.g. <code>/mnt/personal/$USER/egoblur</code>. They are Apache-2.0 but not
+redistributed with the dataset.</p>
+<p><strong>RT-DETR and the checker models.</strong> Compute nodes may have no internet; fetch
+the weights once on the login node:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">HF_HOME</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/hf_cache
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>.venv-anon/bin/python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="s2">from dataset_tools import anonymize as an</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="s2">an.Persons(an.PERSON_MODEL, an.PERSON_REVISION, 'cpu'); an.Residual()"</span>
+</span></code></pre></div>
+<h2 id="1-tune-on-labelled-frames">1. Tune on labelled frames<a class="headerlink" href="#1-tune-on-labelled-frames" title="Permanent link">&para;</a></h2>
+<p>The defaults (face 0.5, plate 0.5, person 0.6; head box top 25 %, central 80 %)
+were tuned on 1,000 hand-labelled Stromovka frames (<code>helhest-anonymize eval</code>):
+99.5 % recall on identifiable faces (215/216, 95 % lower bound 97.8 %), 100 %
+on identifiable plates (6/6, lower bound 60.7 %), and 1.58 % mean image area
+filled. Re-tune on labelled frames for a new rig or camera. A threshold cannot go
+below 0.1, the score down to which the record keeps detections.</p>
+<ol>
+<li>
+<p>Draw frames to label from the <strong>private</strong> root, weighted towards where
+   people are (Stromovka), and keep the copy private, it holds the originals:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>helhest-anonymize<span class="w"> </span>sample<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_5<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/anon_labels<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">    </span>--n<span class="w"> </span><span class="m">1000</span><span class="w"> </span>--scenes<span class="w"> </span><span class="m">0000</span>,0001,0002,0029,0030,0031,0032,0033,0034,0035
+</span></code></pre></div>
+</li>
+<li>
+<p>Label every face and licence plate in <code>frames/</code> (e.g. in CVAT), with a
+   boolean attribute <code>identifiable</code> (a face you could recognise, a plate you
+   could read), and export COCO JSON. The file names (<code>NNNN_FFFFF.jpg</code>) carry
+   scene and frame.</p>
+</li>
+<li>
+<p>Anonymize those scenes (step 2 below) and measure recall at other settings
+   without detecting again:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>helhest-anonymize<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>labels.json
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>helhest-anonymize<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>labels.json<span class="w"> </span>--set<span class="w"> </span><span class="nv">face</span><span class="o">=</span><span class="m">0</span>.15<span class="w"> </span>--set<span class="w"> </span><span class="nv">person</span><span class="o">=</span><span class="m">0</span>.2
+</span></code></pre></div>
+</li>
+</ol>
+<p><code>eval</code> reports recall per class, for identifiable instances, by width and by
+   distance from the image centre (the fisheye's periphery is where detectors
+   are weakest), each with its 95 % lower bound, plus the mean fraction of the
+   image filled. Aim for identifiable recall of at least 0.99 and look at what
+   it misses. If the periphery or small faces fall short, the next steps are
+   more tiles or a detector fine-tuned on these labels.</p>
+<h2 id="2-anonymize">2. Anonymize<a class="headerlink" href="#2-anonymize" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>slurm/slurm_out
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">WEIGHTS</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/egoblur<span class="w"> </span><span class="nv">ANON_ARGS</span><span class="o">=</span><span class="s2">"--set face=... --set plate=... --set person=..."</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">0</span>-35<span class="w"> </span>slurm/anonymize.batch<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_5<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6
+</span></code></pre></div>
+<p>Each task writes <code>&lt;dst&gt;/&lt;scene&gt;/</code> as a real directory: <code>images/</code> as real files,
+the record, and every other entry of the source scene as a relative symlink to
+where it really lives (clouds, height maps, labels, ...). It refuses to write
+through a symlinked scene or <code>images/</code>. It then checks the scene against its
+source (every frame). Without Slurm: <code>helhest-anonymize run &lt;src&gt; &lt;dst&gt; --weights DIR [--scenes ...]</code>.</p>
+<h2 id="3-check">3. Check<a class="headerlink" href="#3-check" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nv">WEIGHTS</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/egoblur<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">0</span>-35<span class="w"> </span>slurm/anon_check.batch<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_5<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/anon_check
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Severity</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ANON_MISSING</code></td>
+<td>ERROR</td>
+<td>the scene has no (readable) record</td>
+</tr>
+<tr>
+<td><code>ANON_LINK</code></td>
+<td>ERROR</td>
+<td><code>images/</code> does not live beside the record, or an image is a symlink (e.g. linked to the originals)</td>
+</tr>
+<tr>
+<td><code>ANON_FRAMES</code></td>
+<td>ERROR</td>
+<td>the record does not cover exactly the scene's images</td>
+</tr>
+<tr>
+<td><code>ANON_UNPROCESSED</code></td>
+<td>ERROR</td>
+<td>a frame some detector never ran on</td>
+</tr>
+<tr>
+<td><code>ANON_HASH</code></td>
+<td>ERROR</td>
+<td>an image differs from the record, or a frame with boxes is unchanged (or the reverse)</td>
+</tr>
+<tr>
+<td><code>ANON_FILL</code></td>
+<td>ERROR</td>
+<td>a filled box is not flat in the image</td>
+</tr>
+<tr>
+<td><code>ANON_SOURCE</code></td>
+<td>ERROR</td>
+<td>(<code>--source</code>) the original no longer hashes as recorded, or a filled frame changed outside its boxes</td>
+</tr>
+<tr>
+<td><code>ANON_RERUN</code></td>
+<td>ERROR</td>
+<td>(<code>--rerun N</code>) re-detecting N random source frames does not give the recorded scores, or other models</td>
+</tr>
+<tr>
+<td><code>ANON_RESIDUAL</code></td>
+<td>WARN</td>
+<td>(<code>--residual N</code>) an independent face (CenterFace) or plate (YOLOv9) detector fires outside the fills on the anonymized image</td>
+</tr>
+<tr>
+<td><code>ROOT_ANON</code></td>
+<td>ERROR / WARN</td>
+<td>some scenes have no record, the manifest does not declare the anonymization, or scenes used different settings (WARN)</td>
+</tr>
+</tbody>
+</table>
+<p><code>check --scenes</code> checks only those scenes and skips the root checks (the Slurm
+array uses it while other scenes are still being written); run <code>check</code> once on
+the whole root before publishing. <code>helhest-validate</code> runs the cheap part (record, links, frame coverage, hashes
+and fills of a random sample) on every scene that has a record, and the root
+checks; <code>validation_expect.json</code> cannot downgrade any <code>ANON_*</code> code.</p>
+<p>Review <code>anon_check/&lt;scene&gt;/residual.csv</code> with the outlined frames in
+<code>anon_check/&lt;scene&gt;/residual/</code>: mark each row <code>fp</code> (not a face or plate) or
+<code>miss</code>. Copy the misses into a manual-box CSV (<code>scene,frame,x0,y0,x1,y1</code>, corners in
+pixels; a row that is not on a frame or not a box inside the image is refused) and
+rewrite the scenes with <code>ANON_ARGS="... --manual that.csv"</code>; pass the reviewed
+file as <code>REVIEWED=</code> to the next check so the false positives stay quiet. The
+independent detectors share their training data (WIDER FACE) with nothing in
+the pipeline, but they are a filter, not a proof: a clean report says nothing
+about what they also miss.</p>
+<h2 id="4-human-audit">4. Human audit<a class="headerlink" href="#4-human-audit" title="Permanent link">&para;</a></h2>
+<p>The only measurement of what everything missed. Draw frames from the
+<strong>anonymized</strong> root, leaving out the labelled ones, look at each at full
+resolution, and write <code>ok</code> or <code>leak</code> (an identifiable face, a readable plate,
+legible personal text) into <code>audit.csv</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>helhest-anonymize<span class="w"> </span>sample<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/anon_audit<span class="w"> </span>--n<span class="w"> </span><span class="m">3000</span><span class="w"> </span>--exclude<span class="w"> </span>labels.json
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>helhest-anonymize<span class="w"> </span>bound<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/anon_audit/audit.csv
+</span></code></pre></div>
+<p><code>bound</code> gives the one-sided 95 % Clopper-Pearson upper bound on the share of
+frames that leak: with no leak, 299 frames bound it at 1 %, 998 at 0.3 % and
+2995 at 0.1 %. A second sample restricted to the scenes with people
+(<code>--scenes</code>) bounds the rate where it matters. Fix every leak found (manual
+boxes, or a threshold) and draw a fresh sample after a change: a bound holds
+only for the images it was measured on. Put the result into the spec's
+<code>anonymization.audit</code> (see <code>docs/releases/v2_6.json</code>).</p>
+<h2 id="5-finalise-and-publish">5. Finalise and publish<a class="headerlink" href="#5-finalise-and-publish" title="Permanent link">&para;</a></h2>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>slurm/finalize_v2.sh<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>docs/v2_4_bags.csv<span class="w"> </span>docs/releases/v2_6.json
+</span></code></pre></div>
+<p>The spec's <code>anonymization</code> block reaches <code>manifest.json</code> and the README.
+<code>make_atlas.py</code> redraws every thumbnail from the anonymized images (a thumbnail
+older than its image is never kept). Root-level files of the private root that
+hold no pixels can be copied (<code>heightmap_parity.npz</code>, <code>scalr_keyframes.lst</code>);
+never copy <code>atlas/thumbs/</code> or a viewer cache.</p>
+<p>To publish, copy with links followed, then confirm the copy is the root byte
+for byte (no output means identical):</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>rsync<span class="w"> </span>-aL<span class="w"> </span>--delete<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6/<span class="w"> </span>subtdata:/data/HELHEST_v2_6/
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>rsync<span class="w"> </span>-aLn<span class="w"> </span>--checksum<span class="w"> </span>--delete<span class="w"> </span>--itemize-changes<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6/<span class="w"> </span>subtdata:/data/HELHEST_v2_6/
+</span></code></pre></div>
+<p>Publish at a new URL and remove the old directory: the viewer mirrors a URL
+root's frames into each user's cache and treats a published root as never
+rewritten in place, so an old URL keeps serving cached originals. Anyone who
+opened the old root by URL should run the viewer once with <code>--clear-cache</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 <a href="https://vlk-jan.github.io">Jan Vlk</a>
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tabs", "navigation.sections", "navigation.top", "toc.follow", "search.suggest", "search.highlight", "content.code.copy"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>

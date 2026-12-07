@@ -18,7 +18,7 @@
         <link rel="prev" href="../tools/">
       
       
-        <link rel="next" href="../dataset/">
+        <link rel="next" href="../anonymization/">
       
       
         
@@ -305,6 +305,25 @@
   
   
     <li class="md-tabs__item">
+      <a href="../anonymization/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Anonymization
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
       <a href="../dataset/" class="md-tabs__link">
         
   
@@ -552,6 +571,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#anonymize-a-published-root" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Anonymize (a published root)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#3-finalise-the-root" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -599,6 +629,33 @@
   
 </nav>
       
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../anonymization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Anonymization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -699,6 +756,17 @@
     <span class="md-ellipsis">
       
         2. Extract every bag
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#anonymize-a-published-root" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Anonymize (a published root)
       
     </span>
   </a>
@@ -891,6 +959,12 @@ published unless
 </table>
 <p>Logs go to <code>slurm/slurm_out/</code>. <code>SIF</code> and <code>REPO</code> override the container image
 and the checkout; <code>slurm/README.md</code> lists every site-specific value.</p>
+<h2 id="anonymize-a-published-root">Anonymize (a published root)<a class="headerlink" href="#anonymize-a-published-root" title="Permanent link">&para;</a></h2>
+<p>A root that will be published goes through <a href="../anonymization/">Anonymization</a>
+first: <code>slurm/anonymize.batch</code> writes an anonymized copy of an extracted root
+(images replaced, everything else linked), <code>slurm/anon_check.batch</code> checks it,
+and the copy is then finalised below with a spec that carries an
+<code>anonymization</code> block (e.g. <code>docs/releases/v2_6.json</code>).</p>
 <h2 id="3-finalise-the-root">3. Finalise the root<a class="headerlink" href="#3-finalise-the-root" title="Permanent link">&para;</a></h2>
 <p>On the login node, not through <code>sbatch</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>slurm/finalize_v2.sh<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_4<span class="w"> </span>docs/v2_4_bags.csv<span class="w"> </span>docs/releases/v2_4.json

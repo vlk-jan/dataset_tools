@@ -15,7 +15,7 @@
         <link rel="canonical" href="https://vlk-jan.github.io/dataset_tools/dataset/">
       
       
-        <link rel="prev" href="../building/">
+        <link rel="prev" href="../anonymization/">
       
       
         <link rel="next" href="../viewer/">
@@ -301,6 +301,25 @@
   
   
   
+  
+    <li class="md-tabs__item">
+      <a href="../anonymization/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Anonymization
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
     
   
   
@@ -494,6 +513,33 @@
       
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../anonymization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Anonymization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
     
   
   
@@ -617,6 +663,17 @@
     <span class="md-ellipsis">
       
         Extraction records
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#anonymization" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Anonymization
       
     </span>
   </a>
@@ -800,6 +857,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#anonymization" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Anonymization
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -955,7 +1023,7 @@ same instant.</p>
 <tr>
 <td><code>images/NNNNN.jpg</code></td>
 <td>JPEG, 1600 x 1296</td>
-<td>the camera's raw compressed JPEG bytes, unmodified</td>
+<td>the camera's raw compressed JPEG bytes, unmodified; in an anonymized release, frames with filled regions are re-encoded (see <a href="#anonymization">Anonymization</a>)</td>
 </tr>
 <tr>
 <td><code>clouds/NNNNN.npy</code></td>
@@ -1098,8 +1166,21 @@ first place to look when something in a scene seems wrong.</p>
 <td><code>height_maps.json</code></td>
 <td>the configuration settings used to build height maps</td>
 </tr>
+<tr>
+<td><code>anonymization.json</code>, <code>anonymization.npz</code></td>
+<td>in an anonymized release: what <code>helhest-anonymize</code> filled in every frame, with which models and settings, and the hash of every image (see <a href="#anonymization">Anonymization</a>)</td>
+</tr>
 </tbody>
 </table>
+<h3 id="anonymization">Anonymization<a class="headerlink" href="#anonymization" title="Permanent link">&para;</a></h3>
+<p>The camera images of a published root are anonymized: faces, licence plates
+and the heads of people are filled with a flat colour (the method, models and
+the human audit's result are in <code>manifest.json</code> -&gt; <code>anonymization</code>).
+<code>anonymization.npz</code> -&gt; <code>boxes</code> lists every filled rectangle as
+<code>frame, class, origin, score, x0, y0, x1, y1</code> (class 0 face, 1 plate, 2 head,
+3 added by hand), so a model can be kept from learning the fills. Do not try to
+re-identify anyone in the data. The private build roots keep the original
+images and are not published; see <a href="../anonymization/">Anonymization</a>.</p>
 <h2 id="coordinate-frames">Coordinate frames<a class="headerlink" href="#coordinate-frames" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong><code>base_link</code></strong>: x forward, y left, z up, at the robot base. Clouds, poses,
