@@ -35,7 +35,7 @@ export HF_HOME=${HF_HOME:-/mnt/personal/$USER/hf_cache}
 BINDS="--bind /mnt/personal --bind /mnt/data --bind $WEIGHTS"
 scene=$(printf "%04d" "$SLURM_ARRAY_TASK_ID")
 [ -d "$SRC/$scene/images" ] || { echo "$scene: no images at $SRC/$scene"; exit 1; }
-run() { singularity exec --nv $BINDS "$SIF" env HF_HOME="$HF_HOME" HF_HUB_OFFLINE=1 PYTHONPATH="$REPO" "$PY" "$@"; }
+run() { singularity exec --nv $BINDS "$SIF" env HF_HOME="$HF_HOME" HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 PYTHONPATH="$REPO" "$PY" "$@"; }
 
 echo "[$(date '+%F %T')] $scene anonymize $SRC -> $DST"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
