@@ -274,9 +274,9 @@ def test_other_models_need_overwrite(roots):
         {"face": {"model": "x", "sha256": "1"}, "plate": {"model": "nothing"}, "person": {"model": "nothing"}}
     )
     with pytest.raises(SystemExit, match="models"):
-        an.anonymize_scene(src / "0000", dst / "0000", detectors(), sel=an.Select(face=0.5), models=other, log=print)
+        an.anonymize_scene(src / "0000", dst / "0000", detectors(), sel=an.Select(face=0.6), models=other, log=print)
     same = an.identity({k: d.info() for k, d in detectors().items()})
-    an.anonymize_scene(src / "0000", dst / "0000", detectors(), sel=an.Select(face=0.5), models=same, log=print)
+    an.anonymize_scene(src / "0000", dst / "0000", detectors(), sel=an.Select(face=0.6), models=same, log=print)
 
 
 def test_another_image_directory_is_never_linked(tmp_path):

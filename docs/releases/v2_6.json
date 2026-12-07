@@ -17,8 +17,27 @@
    "plate": "EgoBlur Gen2 ego_blur_lp_gen2.jit (Apache-2.0)",
    "person": "PekingU/rtdetr_r101vd_coco_o365 at ff44b69152a72cc752677665fb4539507d56a99d (Apache-2.0)"
   },
-  "select": "TODO: the thresholds chosen from the evaluation (helhest-anonymize eval), as passed with --set",
-  "evaluation": "TODO: recall on the labelled frames (identifiable faces and plates, with 95 % lower bounds)",
+  "select": {
+   "face": 0.5,
+   "plate": 0.5,
+   "person": 0.6,
+   "head_frac": 0.25,
+   "head_width": 0.8,
+   "dilate": 1.15,
+   "max_gap": 7,
+   "extend": 2,
+   "gate_px": 40.0
+  },
+  "evaluation": {
+   "frames": 1000,
+   "scenes": ["0000", "0001", "0002", "0029", "0030", "0031", "0032", "0033", "0034", "0035"],
+   "cover": 0.9,
+   "filled_fraction_mean": 0.0158,
+   "face_identifiable": {"caught": 215, "n": 216, "recall": 0.9954, "lower95": 0.9782},
+   "face_all": {"caught": 621, "n": 647, "recall": 0.9598, "lower95": 0.9447},
+   "plate_identifiable": {"caught": 6, "n": 6, "recall": 1.0, "lower95": 0.607},
+   "plate_all": {"caught": 15, "n": 16, "recall": 0.9375, "lower95": 0.736}
+  },
   "audit": null,
   "takedown": "TODO: contact for removal requests; quote the scene and frame (e.g. 0002/27822)"
  },

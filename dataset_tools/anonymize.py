@@ -82,11 +82,11 @@ class Detect:
 class Select:
     """Which raw detections become filled boxes (cheap to change: the images are rewritten from the record)."""
 
-    face: float = 0.3
+    face: float = 0.5
     plate: float = 0.5
-    person: float = 0.5
-    head_frac: float = 0.2
-    head_width: float = 0.6
+    person: float = 0.6
+    head_frac: float = 0.25
+    head_width: float = 0.8
     dilate: float = 1.15
     max_gap: int = 7
     extend: int = 2

@@ -11,7 +11,7 @@ keep the originals and are never published.
 | Step | How |
 | --- | --- |
 | Faces, licence plates | [EgoBlur Gen2](https://github.com/facebookresearch/EgoBlur) (Meta; Apache-2.0 code and weights), one model each |
-| People | [RT-DETR](https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365) R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 20 % of each person box, its central 60 %, is filled as the head; the body is kept. A person box whose top is a tile's edge, inside a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector |
+| People | [RT-DETR](https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365) R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 25 % of each person box, its central 80 %, is filled as the head; the body is kept. A person box whose top is a tile's edge, inside a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector |
 | Views | every detector runs on the full frame and on 2x2 and 3x3 overlapping tiles (about 1.4x and 2x the full frame's scale after EgoBlur's 1200 px resize), so small faces are seen enlarged |
 | Selection | per-detector score thresholds; gaps of up to 7 frames (0.5 s) in a track are bridged, and track ends are extended by 2 frames (1.2x the box); a box links only to one within 2x its size |
 | Fill | each box dilated 1.15x, snapped outward to the 16 px JPEG block grid, and every connected region set to its mean colour: irreversible, and it decodes exactly flat, which the checks rely on |
@@ -66,10 +66,11 @@ an.Persons(an.PERSON_MODEL, an.PERSON_REVISION, 'cpu'); an.Residual()"
 
 ## 1. Tune on labelled frames
 
-The defaults (face 0.3: EgoBlur scores most small real faces around 0.3; plate
-and person 0.5, below which benches, tyres and posters come in; the head box
-above) are a starting point, set on 200 Stromovka frames to keep bodies and
-benches visible; set them from labelled HELHEST frames before the release run. A threshold cannot go
+The defaults (face 0.5, plate 0.5, person 0.6; head box top 25 %, central 80 %)
+were tuned on 1,000 hand-labelled Stromovka frames (`helhest-anonymize eval`):
+99.5 % recall on identifiable faces (215/216, 95 % lower bound 97.8 %), 100 %
+on identifiable plates (6/6, lower bound 60.7 %), and 1.58 % mean image area
+filled. Re-tune on labelled frames for a new rig or camera. A threshold cannot go
 below 0.1, the score down to which the record keeps detections.
 
 1. Draw frames to label from the **private** root, weighted towards where
