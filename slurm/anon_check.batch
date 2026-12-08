@@ -2,11 +2,11 @@
 #SBATCH --job-name=helhest_anon_check
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=16
+#SBATCH --cpus-per-task=8
 #SBATCH --gres=gpu:1
 #SBATCH --mem=32G
-#SBATCH --time=3-00:00:00
-#SBATCH --partition=gpulong
+#SBATCH --time=1-00:00:00
+#SBATCH --partition=gpu
 #SBATCH --output=slurm/slurm_out/anon_check_%A_%a.out
 #
 # The release gate for one scene per array task (helhest-anonymize check): every frame hashed and its fills
@@ -33,7 +33,7 @@ scene=$(printf "%04d" "$SLURM_ARRAY_TASK_ID")
 mkdir -p "$OUT/$scene"
 
 echo "[$(date '+%F %T')] $scene check $DST against $SRC"
-singularity exec --nv $BINDS "$SIF" env HF_HOME="$HF_HOME" HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 PYTHONPATH="$REPO" \
+singularity exec --nv $BINDS "$SIF" env HF_HOME="$HF_HOME" HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$REPO" \
     "$PY" -m dataset_tools.anonymize check "$DST" --scenes "$scene" --source "$SRC" --all \
     --rerun "${RERUN:-200}" --weights "$WEIGHTS" --residual "${RESIDUAL:--1}" \
     ${REVIEWED:+--reviewed "$REVIEWED"} --out "$OUT/$scene"

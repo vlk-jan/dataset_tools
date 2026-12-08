@@ -295,3 +295,57 @@ def test_validate_checks_images_even_without_cloud_sampling(roots):
     shutil.copytree(src / "0000/images", dst / "0000/images")
     codes = {m.code for m in vs.validate_scene(dst / "0000", n_sample=0).messages}
     assert "ANON_HASH" in codes
+
+
+def test_residual_selects_cuda_without_tensorrt_and_caches_face_sessions(monkeypatch):
+    import sys
+    import types
+
+    preloaded = []
+    plate_calls = []
+    face_sessions = []
+
+    fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True))
+    fake_ort = types.SimpleNamespace(
+        get_available_providers=lambda: ["TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"],
+        preload_dlls=lambda: preloaded.append(True),
+    )
+
+    class FakeCenterFace:
+        def __init__(self, in_shape=None, backend="onnxrt", override_execution_provider=None):
+            self.ep = override_execution_provider
+            self.shapes = []
+            face_sessions.append(self)
+
+        def __call__(self, img, threshold=0.2):
+            self.shapes.append(img.shape[:2])
+            return np.zeros((0, 5), np.float32), np.zeros((0, 10), np.float32)
+
+    class FakePlates:
+        def predict(self, crop):
+            return []
+
+    def fake_create_detector(name, conf_thresh=0.2, providers=None):
+        plate_calls.append(providers)
+        return FakePlates()
+
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+    monkeypatch.setitem(sys.modules, "deface", types.ModuleType("deface"))
+    monkeypatch.setitem(sys.modules, "deface.centerface", types.SimpleNamespace(CenterFace=FakeCenterFace))
+    monkeypatch.setitem(sys.modules, "open_image_models", types.SimpleNamespace(create_detector=fake_create_detector))
+
+    finder = an.Residual()
+    assert preloaded == [True]
+    assert plate_calls[-1] == ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+    img = np.zeros((H, W, 3), np.uint8)
+    finder(img)
+    finder(img)
+    # 1 full frame + 4 equal-sized 2x2 tiles -> 2 cached sessions, each called only on its own shape.
+    assert len(face_sessions) == 2
+    assert all(s.ep == "CUDAExecutionProvider" for s in face_sessions)
+    assert all(len(set(s.shapes)) == 1 for s in face_sessions)
+
+    an.Residual(device="cpu")
+    assert plate_calls[-1] == ["CPUExecutionProvider"]

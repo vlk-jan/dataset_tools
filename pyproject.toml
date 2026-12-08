@@ -52,8 +52,17 @@ viewer = [
 ]
 # helhest-anonymize's detectors (dataset_tools.anonymize): EgoBlur Gen2 faces and plates (its package pins
 # torch and Python < 3.13), RT-DETR people through transformers, and the independent checkers (deface's
-# CenterFace, open-image-models' plates). Install into its own .venv-anon, never into .venv.
-anon = ["egoblur==2.0.1", "transformers>=4.47", "onnxruntime>=1.17", "onnx>=1.15", "deface>=1.5", "open-image-models>=0.4"]
+# CenterFace, open-image-models' plates). onnxruntime-gpu <1.24 matches torch 2.9's CUDA 12.8 and keeps
+# Volta (V100, sm_70) support. Install into its own .venv-anon, never into .venv.
+anon = [
+    "egoblur==2.0.1",
+    "transformers>=4.47",
+    "onnxruntime-gpu>=1.20,<1.24; sys_platform == 'linux'",
+    "onnxruntime>=1.17; sys_platform != 'linux'",
+    "onnx>=1.15",
+    "deface>=1.5",
+    "open-image-models>=0.4",
+]
 
 # The viewer builds scenes on the CPU; the default Linux torch wheel drags in
 # ~3 GB of CUDA libraries it never uses. Elsewhere (macOS) PyPI's wheel is used.

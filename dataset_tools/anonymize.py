@@ -750,13 +750,32 @@ def check_root(root: Path, scenes: Sequence[Path]) -> list[tuple[str, str, str]]
 # (open-image-models, MIT code; weights downloaded from its GitHub release).
 # ---------------------------------------------------------------------------
 class Residual:
-    def __init__(self, face_thr: float = 0.2, plate_thr: float = 0.2):
+    def __init__(self, face_thr: float = 0.2, plate_thr: float = 0.2, device: str | None = None):
+        import torch  # isort: skip  # load bundled CUDA 12 / cuDNN 9 libs before onnxruntime
+        import onnxruntime as ort
         from deface.centerface import CenterFace
         from open_image_models import create_detector
 
-        self.faces = CenterFace(in_shape=None, backend="onnxrt")
-        self.plates = create_detector("yolo-v9-s-608-license-plate-end2end", conf_thresh=plate_thr)
+        want_cuda = device == "cuda" if device is not None else torch.cuda.is_available()
+        use_cuda = want_cuda and "CUDAExecutionProvider" in ort.get_available_providers()
+        if use_cuda and hasattr(ort, "preload_dlls"):
+            ort.preload_dlls()
+        # Omit TensorrtExecutionProvider: without TensorRT, ORT 1.23 falls straight back to CPU.
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if use_cuda else ["CPUExecutionProvider"]
+        self._face_ep = providers[0]
+        self._centerface = CenterFace
+        # One CenterFace session per crop (h, w): switching input shapes on a single CUDA session
+        # re-triggers cuDNN algorithm search on every tile (~1.5 s/frame vs ~0.1 s/frame per shape).
+        self._faces: dict[tuple[int, int], object] = {}
+        self.plates = create_detector("yolo-v9-s-608-license-plate-end2end", conf_thresh=plate_thr, providers=providers)
         self.face_thr = face_thr
+
+    def _face_session(self, shape: tuple[int, int]):
+        if shape not in self._faces:
+            self._faces[shape] = self._centerface(
+                in_shape=None, backend="onnxrt", override_execution_provider=self._face_ep
+            )
+        return self._faces[shape]
 
     def __call__(self, img: np.ndarray) -> list[tuple[str, float, np.ndarray]]:
         hits = []
@@ -764,7 +783,9 @@ class Residual:
         for n in (1, 2):
             for x0, y0, x1, y1 in tiles(h, w, n, 0.15):
                 crop = np.ascontiguousarray(img[y0:y1, x0:x1])
-                dets, _ = self.faces(np.ascontiguousarray(crop[:, :, ::-1]), threshold=self.face_thr)
+                dets, _ = self._face_session(crop.shape[:2])(
+                    np.ascontiguousarray(crop[:, :, ::-1]), threshold=self.face_thr
+                )
                 hits += [("face", float(d[4]), d[:4] + [x0, y0, x0, y0]) for d in dets]
                 for r in self.plates.predict(crop):
                     b = r.bounding_box
@@ -772,13 +793,19 @@ class Residual:
         return hits
 
 
-def residual_hits(scene: Path, frames: Sequence[int], finder, cover: float = 0.5) -> list[dict]:
+def residual_hits(
+    scene: Path,
+    frames: Sequence[int],
+    finder,
+    cover: float = 0.5,
+    log: Callable[[str], None] = lambda _: None,
+) -> list[dict]:
     """Hits of ``finder`` on the anonymized frames that boxes cover less than ``cover`` of."""
     meta, rec = read_record(scene)
     files = frame_files(scene, meta["extension"])
     boxes = rec["boxes"]
     out = []
-    for i in frames:
+    for k, i in enumerate(frames):
         img = cv2.imread(str(files[i]), cv2.IMREAD_COLOR)
         mask = fill_mask(img.shape[:2], boxes[boxes[:, 0] == i, 4:8])
         for kind, score, b in finder(img):
@@ -798,6 +825,8 @@ def residual_hits(scene: Path, frames: Sequence[int], finder, cover: float = 0.5
                         "verdict": "",
                     }
                 )
+        if k % 500 == 0:
+            log(f"{scene.name}: residual {k + 1}/{len(frames)}")
     return out
 
 
@@ -1098,10 +1127,11 @@ def _check(a) -> int:
         for sev, code, text in check_root(a.root, image_format.scenes(a.root)):
             findings.append(("root", sev, code, text))
             print(f"root: {sev} {code}: {text}")
-    detectors = build_detectors(a.weights, _device(a.device)) if a.rerun else None
+    dev = _device(a.device) if (a.rerun or a.residual) else None
+    detectors = build_detectors(a.weights, dev) if a.rerun else None
     if a.rerun and a.source is None:
         raise SystemExit("--rerun needs --source")
-    finder = Residual() if a.residual else None
+    finder = Residual(device=dev) if a.residual else None
     reviewed = set()
     if a.reviewed:
         with open(a.reviewed, newline="") as fh:
@@ -1124,7 +1154,7 @@ def _check(a) -> int:
             )
             hits = [
                 h
-                for h in residual_hits(scene, sorted(frames), finder)
+                for h in residual_hits(scene, sorted(frames), finder, log=print)
                 if (h["scene"], h["frame"], h["kind"], h["x0"], h["y0"]) not in reviewed
             ]
             residual += hits
