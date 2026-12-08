@@ -55,8 +55,9 @@ def _axis(R: np.ndarray) -> np.ndarray:
     return 0.5 * np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
 
 
-def measure(scene_dir: Path) -> dict:
-    """ICP between cloud pairs against the poses; returns the fit and the correction ``C``."""
+def scene_io(scene_dir: Path):
+    """(cloud times, segments, pose(f), cloud(f)) of a scene: the pose of cloud f (None
+    beyond 40 ms) and its cropped, downsampled cloud with normals."""
     import open3d as o3d
 
     scene_dir = Path(scene_dir)
@@ -64,8 +65,6 @@ def measure(scene_dir: Path) -> dict:
     pts = np.loadtxt(scene_dir / "pcd_ts.txt", ndmin=1)
     pts = pts if pts.ndim == 1 else pts[:, -1]
     seg = np.loadtxt(scene_dir / "odometry_segments.txt", ndmin=2, usecols=(1, 2))
-    rng = np.random.default_rng(0)
-    reg = o3d.pipelines.registration
 
     def pose(f: int):
         i = int(np.argmin(np.abs(t - pts[f])))
@@ -78,45 +77,48 @@ def measure(scene_dir: Path) -> dict:
         p.estimate_normals(o3d.geometry.KDTreeSearchParamHybrid(radius=0.4, max_nn=20))
         return p
 
-    P, Q, elev = [], [], []
-    tries = 0
-    while len(P) < N_VECTORS and tries < 8000:
-        tries += 1
-        a = int(rng.integers(len(pts)))
-        b = a + int(rng.integers(*PAIR_GAP))
-        inside = (seg[:, 0] <= pts[a]) & (pts[a] <= seg[:, 1])
-        if b >= len(pts) or not inside.any() or pts[b] > seg[inside][0][1]:
-            continue
-        Ta, Tb = pose(a), pose(b)
-        if Ta is None or Tb is None:
-            continue
-        Tp = np.linalg.inv(Ta) @ Tb
-        dist = float(np.linalg.norm(Tp[:3, 3]))
-        turn = rotation_angle_deg(Tp[:3, :3])
-        if dist < MIN_TRAVEL_M and turn < MIN_TURN_DEG:
-            continue
-        ca, cb = cloud(a), cloud(b)
-        if len(ca.points) < 2000 or len(cb.points) < 2000:
-            continue
-        est, crit = reg.TransformationEstimationPointToPlane(), reg.ICPConvergenceCriteria(max_iteration=60)
-        r = reg.registration_icp(cb, ca, 0.3, Tp, est, crit)
-        r = reg.registration_icp(cb, ca, 0.12, r.transformation, est, crit)
-        Tc = np.asarray(r.transformation)
-        if r.fitness < 0.5 or np.linalg.norm(Tc[:3, 3] - Tp[:3, 3]) > 0.4:
-            continue
-        if dist > 1.0:
-            P.append(Tp[:3, 3]), Q.append(Tc[:3, 3])
-            xy = float(np.linalg.norm(Tp[:2, 3]))
-            # The elevation change is pitch * cos(heading): reversing flips its sign, so
-            # divide it out, and skip sideways travel (beyond 45 deg), where it vanishes.
-            cos_heading = Tp[0, 3] / xy if xy > 1.0 else 0.0
-            if abs(cos_heading) > math.cos(math.radians(45)):
-                el = lambda v: math.degrees(math.atan2(v[2], np.linalg.norm(v[:2])))  # noqa: E731
-                elev.append((el(Tc[:3, 3]) - el(Tp[:3, 3])) / cos_heading)
-        if turn > 10:
-            P.append(4 * _axis(Tp[:3, :3])), Q.append(4 * _axis(Tc[:3, :3]))
-    if len(elev) < 30:
-        raise TooFewTranslations(f"{scene_dir}: only {len(elev)} registered translations, too few to measure")
+    return pts, seg, pose, cloud
+
+
+def moved(Tp: np.ndarray) -> bool:
+    """Whether the relative pose Tp travels or turns enough to measure."""
+    return float(np.linalg.norm(Tp[:3, 3])) >= MIN_TRAVEL_M or rotation_angle_deg(Tp[:3, :3]) >= MIN_TURN_DEG
+
+
+def register_pair(Tp: np.ndarray, ca, cb):
+    """ICP of cloud b onto cloud a, seeded by the relative pose Tp. Returns the
+    (pose-frame, cloud-frame) vectors the pair adds and its travel elevation
+    difference in degrees (None when not measurable), or None when the pair fails."""
+    from open3d import pipelines
+
+    reg = pipelines.registration
+    dist = float(np.linalg.norm(Tp[:3, 3]))
+    turn = rotation_angle_deg(Tp[:3, :3])
+    if len(ca.points) < 2000 or len(cb.points) < 2000:
+        return None
+    est, crit = reg.TransformationEstimationPointToPlane(), reg.ICPConvergenceCriteria(max_iteration=60)
+    r = reg.registration_icp(cb, ca, 0.3, Tp, est, crit)
+    r = reg.registration_icp(cb, ca, 0.12, r.transformation, est, crit)
+    Tc = np.asarray(r.transformation)
+    if r.fitness < 0.5 or np.linalg.norm(Tc[:3, 3] - Tp[:3, 3]) > 0.4:
+        return None
+    P, Q, elev = [], [], None
+    if dist > 1.0:
+        P.append(Tp[:3, 3]), Q.append(Tc[:3, 3])
+        xy = float(np.linalg.norm(Tp[:2, 3]))
+        # The elevation change is pitch * cos(heading): reversing flips its sign, so
+        # divide it out, and skip sideways travel (beyond 45 deg), where it vanishes.
+        cos_heading = Tp[0, 3] / xy if xy > 1.0 else 0.0
+        if abs(cos_heading) > math.cos(math.radians(45)):
+            el = lambda v: math.degrees(math.atan2(v[2], np.linalg.norm(v[:2])))  # noqa: E731
+            elev = (el(Tc[:3, 3]) - el(Tp[:3, 3])) / cos_heading
+    if turn > 10:
+        P.append(4 * _axis(Tp[:3, :3])), Q.append(4 * _axis(Tc[:3, :3]))
+    return P, Q, elev
+
+
+def fit(P, Q, elev, rng: np.random.Generator) -> dict:
+    """C from the collected vectors and travel elevations (see :func:`measure`)."""
     P, Q = np.array(P), np.array(Q)
     K = _kabsch(P, Q)
     boot = np.array([rpy_deg(_kabsch(P[i], Q[i])) for i in (rng.integers(len(P), size=len(P)) for _ in range(50))])
@@ -136,6 +138,37 @@ def measure(scene_dir: Path) -> dict:
         "n_translations": len(elev),
         "elev_p25_p75_deg": np.percentile(elev, [25, 75]).tolist(),
     }
+
+
+def measure(scene_dir: Path) -> dict:
+    """ICP between cloud pairs against the poses; returns the fit and the correction ``C``."""
+    pts, seg, pose, cloud = scene_io(scene_dir)
+    rng = np.random.default_rng(0)
+    P, Q, elev = [], [], []
+    tries = 0
+    while len(P) < N_VECTORS and tries < 8000:
+        tries += 1
+        a = int(rng.integers(len(pts)))
+        b = a + int(rng.integers(*PAIR_GAP))
+        inside = (seg[:, 0] <= pts[a]) & (pts[a] <= seg[:, 1])
+        if b >= len(pts) or not inside.any() or pts[b] > seg[inside][0][1]:
+            continue
+        Ta, Tb = pose(a), pose(b)
+        if Ta is None or Tb is None:
+            continue
+        Tp = np.linalg.inv(Ta) @ Tb
+        if not moved(Tp):
+            continue
+        r = register_pair(Tp, cloud(a), cloud(b))
+        if r is None:
+            continue
+        P += r[0]
+        Q += r[1]
+        if r[2] is not None:
+            elev.append(r[2])
+    if len(elev) < 30:
+        raise TooFewTranslations(f"{scene_dir}: only {len(elev)} registered translations, too few to measure")
+    return fit(P, Q, elev, rng)
 
 
 def corrected(poses: np.ndarray, C: np.ndarray) -> np.ndarray:
