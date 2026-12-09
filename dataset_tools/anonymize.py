@@ -87,7 +87,8 @@ class Select:
     person: float = 0.6
     head_frac: float = 0.25
     head_width: float = 0.8
-    dilate: float = 1.15
+    dilate: float = 1.05
+    max_face_px: float = 180.0
     max_gap: int = 7
     extend: int = 2
     gate_px: float = 40.0
@@ -334,6 +335,9 @@ def select(
     ``cfg`` is how the candidates were detected (its tiles tell a person cut by a tile edge)."""
     thr = np.array([sel.face, sel.plate, sel.person], np.float32)
     det = candidates[candidates[:, 2] >= thr[candidates[:, 1].astype(int)]].copy()
+    if sel.max_face_px > 0:
+        giant = (det[:, 1] == FACE) & (np.maximum(det[:, 5] - det[:, 3], det[:, 6] - det[:, 4]) >= sel.max_face_px)
+        det = det[~giant]
     det = det[~_cut_by_tile(det, shape, cfg)]
     person = det[:, 1] == HEAD
     det[person, 6] = det[person, 4] + sel.head_frac * (det[person, 6] - det[person, 4])

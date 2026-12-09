@@ -349,3 +349,22 @@ def test_residual_selects_cuda_without_tensorrt_and_caches_face_sessions(monkeyp
 
     an.Residual(device="cpu")
     assert plate_calls[-1] == ["CPUExecutionProvider"]
+
+
+def test_max_face_px_drops_giant_faces_before_temporal():
+    cands = np.array(
+        [
+            [2, an.FACE, 0.9, 10, 10, 210, 210],  # 200x200 giant face FP -> dropped before temporal
+            [2, an.FACE, 0.9, 20, 20, 60, 60],  # 40x40 normal face -> kept
+            [2, an.HEAD, 0.9, 10, 10, 210, 250],  # large person box -> unaffected by max_face_px
+        ],
+        np.float32,
+    )
+    rows = an.select(cands, 6, (256, 320), an.Select(max_face_px=180.0, dilate=1.0, extend=2))
+    faces = rows[rows[:, 1] == an.FACE]
+    # Only the 40x40 face and its temporal extensions remain; no >=180px face box on any frame.
+    assert len(faces) == 5 and (faces[:, 6] - faces[:, 4]).max() < 100
+    assert (rows[:, 1] == an.HEAD).any()
+    # Setting max_face_px=0 disables the cap.
+    unfiltered = an.select(cands, 6, (256, 320), an.Select(max_face_px=0.0, dilate=1.0, extend=0))
+    assert (unfiltered[unfiltered[:, 1] == an.FACE][:, 6] - unfiltered[unfiltered[:, 1] == an.FACE][:, 4]).max() >= 180
