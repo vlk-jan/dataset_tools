@@ -858,7 +858,7 @@ keep the originals and are never published.</p>
 </tr>
 <tr>
 <td>People</td>
-<td><a href="https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365">RT-DETR</a> R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 25 % of each person box, its central 80 %, is filled as a fallback head box when no tight face box already falls inside it (the body is kept). A person box whose top is a tile's edge, overlapping a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector</td>
+<td><a href="https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365">RT-DETR</a> R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 25 % of each person box, its central 80 %, is filled as a fallback head box when no tight face box already falls inside it (the body is kept). "Top" is the box's end that is up in the world: where the scene's <code>gravity_align.npy</code> says the robot lies on its side or roof, the head box is taken from the matching end. A person box whose top is a tile's edge, overlapping a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector</td>
 </tr>
 <tr>
 <td>Views</td>
