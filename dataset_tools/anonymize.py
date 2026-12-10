@@ -88,6 +88,7 @@ class Select:
     head_frac: float = 0.25
     head_width: float = 0.8
     dilate: float = 1.05
+    face_dilate: float = 1.25
     max_face_px: float = 180.0
     max_gap: int = 7
     extend: int = 2
@@ -318,8 +319,35 @@ def _cut_by_tile(det: np.ndarray, shape: tuple[int, int], cfg: Detect) -> np.nda
         f, (x0, y0, x1) = det[i, 0], det[i, 3:6]
         o = det[person & (det[:, 0] == f) & (det[:, 4] < y0 - 4) & (det[:, 6] > y0)]
         overlap = np.minimum(o[:, 5], x1) - np.maximum(o[:, 3], x0)
-        cut[i] = bool((overlap >= 0.5 * np.minimum(o[:, 5] - o[:, 3], x1 - x0)).any())
+        cut[i] = bool((overlap >= 0.3 * np.minimum(o[:, 5] - o[:, 3], x1 - x0)).any())
     return cut
+
+
+def _drop_covered_heads(rows: np.ndarray, max_ratio: float = 4.5) -> np.ndarray:
+    """Drop a person-derived head box when a tight face box already sits inside it on the same frame
+    (unless the head box is much larger, e.g. a multi-person crowd or close-up person behind a tiny face)."""
+    if not len(rows):
+        return rows
+    keep = np.ones(len(rows), bool)
+    order = np.argsort(rows[:, 0], kind="stable")
+    splits = np.flatnonzero(np.diff(rows[order, 0])) + 1
+    for grp in np.split(order, splits):
+        f_idx = grp[rows[grp, 1] == FACE]
+        h_idx = grp[rows[grp, 1] == HEAD]
+        if not (len(f_idx) and len(h_idx)):
+            continue
+        fx = (rows[f_idx, 4] + rows[f_idx, 6]) / 2
+        fy = (rows[f_idx, 5] + rows[f_idx, 7]) / 2
+        fw = rows[f_idx, 6] - rows[f_idx, 4]
+        fh = rows[f_idx, 7] - rows[f_idx, 5]
+        for hi in h_idx:
+            x0, y0, x1, y1 = rows[hi, 4:8]
+            hw, hh = x1 - x0, y1 - y0
+            if (
+                (fx >= x0) & (fx <= x1) & (fy >= y0) & (fy <= y1) & (hw <= max_ratio * fw) & (hh <= max_ratio * fh)
+            ).any():
+                keep[hi] = False
+    return rows[keep]
 
 
 def select(
@@ -347,7 +375,8 @@ def select(
     extra = temporal(det, n_frames, sel)
     rows = np.concatenate([np.insert(det, 2, DETECTED, axis=1), np.insert(extra, 2, TEMPORAL, axis=1)])
     for r in rows:
-        r[4:8] = _scale(r[4:8], sel.dilate)
+        r[4:8] = _scale(r[4:8], sel.face_dilate if r[1] == FACE else sel.dilate)
+    rows = _drop_covered_heads(rows)
     if manual is not None and len(manual):
         m = np.zeros((len(manual), 8), np.float32)
         m[:, 0], m[:, 1], m[:, 2], m[:, 3], m[:, 4:8] = manual[:, 0], MANUAL, DETECTED, 1.0, manual[:, 1:5]

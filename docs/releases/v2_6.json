@@ -10,7 +10,7 @@
   "consumers": "a consumer reads images.extension and refuses a root whose files are not what it declares; a root without the key holds PNG"
  },
  "anonymization": {
-  "summary": "Faces, licence plates and the heads of people are filled with a flat colour in every camera image: EgoBlur Gen2 faces and plates and RT-DETR people (the top centre of each person box; bodies are kept), on the full frame and on 2x2 and 3x3 tiles, tracks bridged over gaps of up to 0.5 s; face detections >= 180 px dropped as false positives; each box dilated 1.05x, snapped to the JPEG block grid and set to its region's mean colour. Each scene's anonymization.npz lists every filled box (a mask for training) and the hash of every image; anonymization.json the models and settings. Logos are not filled. Do not attempt to re-identify anyone in the data.",
+  "summary": "Faces, licence plates and fallback heads of people are filled with a flat colour in every camera image: EgoBlur Gen2 faces and plates and RT-DETR people (the top centre of each person box, dropped when a tight face box already covers it; bodies are kept), on the full frame and on 2x2 and 3x3 tiles, tracks bridged over gaps of up to 0.5 s; face detections >= 180 px dropped as false positives; face boxes dilated 1.25x and head/plate boxes 1.05x, snapped to the JPEG block grid and set to their region's mean colour. Each scene's anonymization.npz lists every filled box (a mask for training) and the hash of every image; anonymization.json the models and settings. Logos are not filled. Do not attempt to re-identify anyone in the data.",
   "tool": "dataset_tools.anonymize (helhest-anonymize), docs/anonymization.md",
   "models": {
    "face": "EgoBlur Gen2 ego_blur_face_gen2.jit (Apache-2.0)",
@@ -24,6 +24,7 @@
    "head_frac": 0.25,
    "head_width": 0.8,
    "dilate": 1.05,
+   "face_dilate": 1.25,
    "max_face_px": 180.0,
    "max_gap": 7,
    "extend": 2,
@@ -33,9 +34,9 @@
    "frames": 1000,
    "scenes": ["0000", "0001", "0002", "0029", "0030", "0031", "0032", "0033", "0034", "0035"],
    "cover": 0.9,
-   "filled_fraction_mean": 0.0123,
-   "face_identifiable": {"caught": 215, "n": 216, "recall": 0.9954, "lower95": 0.9782},
-   "face_all": {"caught": 618, "n": 647, "recall": 0.9552, "lower95": 0.9394},
+   "filled_fraction_mean": 0.0104,
+   "face_identifiable": {"caught": 214, "n": 216, "recall": 0.9907, "lower95": 0.9711},
+   "face_all": {"caught": 611, "n": 647, "recall": 0.9444, "lower95": 0.9272},
    "plate_identifiable": {"caught": 6, "n": 6, "recall": 1.0, "lower95": 0.607},
    "plate_all": {"caught": 15, "n": 16, "recall": 0.9375, "lower95": 0.736}
   },

@@ -188,7 +188,7 @@ def test_anonymization_findings_cannot_be_expected_away(roots):
 def test_gaps_are_bridged_and_track_ends_extended():
     box = [100, 100, 120, 120]
     cands = np.array([[0, an.FACE, 0.9, *box], [5, an.FACE, 0.9, *box], [20, an.FACE, 0.9, *box]], np.float32)
-    sel = an.Select(dilate=1.0)
+    sel = an.Select(dilate=1.0, face_dilate=1.0)
     rows = an.select(cands, 40, (256, 320), sel)
     frames = sorted(set(rows[:, 0].astype(int)))
     # 0..5 bridged (gap of 4); 20 is 15 frames on: only extended, 2 frames each way; nothing before 0.
@@ -356,7 +356,7 @@ def test_max_face_px_drops_giant_faces_before_temporal():
         [
             [2, an.FACE, 0.9, 10, 10, 210, 210],  # 200x200 giant face FP -> dropped before temporal
             [2, an.FACE, 0.9, 20, 20, 60, 60],  # 40x40 normal face -> kept
-            [2, an.HEAD, 0.9, 10, 10, 210, 250],  # large person box -> unaffected by max_face_px
+            [2, an.HEAD, 0.9, 120, 10, 310, 250],  # large person box -> unaffected by max_face_px
         ],
         np.float32,
     )
@@ -368,3 +368,32 @@ def test_max_face_px_drops_giant_faces_before_temporal():
     # Setting max_face_px=0 disables the cap.
     unfiltered = an.select(cands, 6, (256, 320), an.Select(max_face_px=0.0, dilate=1.0, extend=0))
     assert (unfiltered[unfiltered[:, 1] == an.FACE][:, 6] - unfiltered[unfiltered[:, 1] == an.FACE][:, 4]).max() >= 180
+
+
+def test_head_fallback_drops_redundant_head_when_face_inside():
+    cands = np.array(
+        [
+            # Person 1: face detected inside head -> redundant head box is dropped, tight face kept
+            [0, an.HEAD, 0.9, 10, 20, 110, 220],  # head: x=[20,100], y=[20,70] (80x50)
+            [0, an.FACE, 0.9, 45, 25, 75, 55],  # face: 30x30 inside head (ratio <= 4.5)
+            # Person 2: no face detected -> head fallback is kept
+            [0, an.HEAD, 0.9, 160, 20, 260, 220],  # head: x=[170,250], y=[20,70]
+        ],
+        np.float32,
+    )
+    rows = an.select(cands, 1, (256, 320), an.Select(dilate=1.0, face_dilate=1.0, extend=0))
+    heads = rows[rows[:, 1] == an.HEAD]
+    faces = rows[rows[:, 1] == an.FACE]
+    assert len(faces) == 1
+    assert len(heads) == 1 and heads[0, 4] >= 160  # only Person 2's head remains
+
+    # A wide multi-person head box (> 4.5x the face width) is NOT dropped by a single face inside it.
+    crowd = np.array(
+        [
+            [0, an.HEAD, 0.9, 10, 20, 310, 220],  # head width 240
+            [0, an.FACE, 0.9, 50, 30, 80, 60],  # face width 30 -> 240 > 4.5 * 30
+        ],
+        np.float32,
+    )
+    rows_crowd = an.select(crowd, 1, (256, 320), an.Select(dilate=1.0, face_dilate=1.0, extend=0))
+    assert (rows_crowd[:, 1] == an.HEAD).any()

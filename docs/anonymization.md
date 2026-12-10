@@ -11,10 +11,10 @@ keep the originals and are never published.
 | Step | How |
 | --- | --- |
 | Faces, licence plates | [EgoBlur Gen2](https://github.com/facebookresearch/EgoBlur) (Meta; Apache-2.0 code and weights), one model each |
-| People | [RT-DETR](https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365) R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 25 % of each person box, its central 80 %, is filled as the head; the body is kept. A person box whose top is a tile's edge, inside a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector |
+| People | [RT-DETR](https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365) R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 25 % of each person box, its central 80 %, is filled as a fallback head box when no tight face box already falls inside it (the body is kept). A person box whose top is a tile's edge, overlapping a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector |
 | Views | every detector runs on the full frame and on 2x2 and 3x3 overlapping tiles (about 1.4x and 2x the full frame's scale after EgoBlur's 1200 px resize), so small faces are seen enlarged |
 | Selection | per-detector score thresholds (face boxes ≥ 180 px dropped: on a low fisheye rig, boxes that large are asphalt/sky/tyre hallucinations); gaps of up to 7 frames (0.5 s) in a track are bridged, and track ends are extended by 2 frames (1.2x the box); a box links only to one within 2x its size |
-| Fill | each box dilated 1.05x, snapped outward to the 16 px JPEG block grid, and every connected region set to its mean colour: irreversible, and it decodes exactly flat, which the checks rely on |
+| Fill | face boxes dilated 1.25x, head and plate boxes 1.05x, snapped outward to the 16 px JPEG block grid, and every connected region set to its mean colour: irreversible, and it decodes exactly flat, which the checks rely on |
 | Encoding | a frame without boxes keeps the camera's bytes; a frame with boxes is re-encoded once at JPEG q95 4:2:0 (the camera's settings; about 0.2 grey levels mean change outside the boxes) |
 | Logos | not filled: a logo is not personal data. The human audit looks for legible personal text (names, phone numbers) too; finds become manual boxes |
 
@@ -66,12 +66,13 @@ an.Persons(an.PERSON_MODEL, an.PERSON_REVISION, 'cpu'); an.Residual()"
 
 ## 1. Tune on labelled frames
 
-The defaults (face 0.5, plate 0.5, person 0.6; head box top 25 %, central 80 %;
-dilation 1.05x; face boxes ≥ 180 px dropped) were tuned on 1,000 hand-labelled
-Stromovka frames (`helhest-anonymize eval`): 99.5 % recall on identifiable faces
-(215/216, 95 % lower bound 97.8 %), 100 % on identifiable plates (6/6, lower
-bound 60.7 %), and 1.23 % mean image area filled. Re-tune on labelled frames for
-a new rig or camera. A threshold cannot go
+The defaults (face 0.5, plate 0.5, person 0.6; head box top 25 %, central 80 %
+as fallback when no face box sits inside it; dilation 1.25x on faces, 1.05x on
+heads/plates; face boxes ≥ 180 px dropped) were tuned on 1,000 hand-labelled
+Stromovka frames (`helhest-anonymize eval`): 99.1 % recall on identifiable faces
+(214/216 at ≥ 90 % cover, 95 % lower bound 97.1 %), 100 % on identifiable plates
+(6/6, lower bound 60.7 %), and 1.04 % mean image area filled. Re-tune on labelled
+frames for a new rig or camera. A threshold cannot go
 below 0.1, the score down to which the record keeps detections.
 
 1. Draw frames to label from the **private** root, weighted towards where
