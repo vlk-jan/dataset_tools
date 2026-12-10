@@ -14,8 +14,9 @@ symlink to where it really lives.
 
 Detection: EgoBlur Gen2 (faces, plates) and RT-DETR (people) on the full frame and on 2x2 and 3x3 tiles.
 Every raw detection down to ``floor`` (0.1) is kept in the record, so thresholds can be changed and the images
-rewritten without detecting again. Selection: per-detector thresholds; a person's box gives its top
-``head_frac``, central ``head_width`` as a head box; gaps of up to ``max_gap`` frames in a track are bridged and track ends extended by
+rewritten without detecting again. Selection: per-detector thresholds; a person's box gives the
+``head_frac`` at its end that is up in the world (the top of an upright image; the scene's
+``gravity_align.npy`` tells when the robot lies on its side or roof), central ``head_width``, as a head box; gaps of up to ``max_gap`` frames in a track are bridged and track ends extended by
 ``extend`` frames; every box is dilated by ``dilate`` and snapped outward to the 16 px JPEG block grid.
 Filling: each connected region of boxes is set to its mean colour. A frame with no box keeps the camera's
 bytes; a frame with boxes is re-encoded once (JPEG q95 4:2:0, the camera's own settings).
@@ -350,6 +351,32 @@ def _drop_covered_heads(rows: np.ndarray, max_ratio: float = 4.5) -> np.ndarray:
     return rows[keep]
 
 
+def image_up(scene: Path, n: int) -> np.ndarray:
+    """Per frame, the image side that is up in the world (0 top, 1 right, 2 bottom, 3 left), from the scene's
+    ``gravity_align.npy`` and ``T_cam_to_base.txt``. 0 without them and where the camera looks along the vertical."""
+    try:
+        up = np.load(scene / "gravity_align.npy")[:, 2] @ np.loadtxt(scene / "T_cam_to_base.txt")[:3, :3]
+    except FileNotFoundError:
+        return np.zeros(n, np.int8)
+    side = np.round(np.arctan2(up[:, 0], -up[:, 1]) / (np.pi / 2)) % 4
+    return np.where(np.hypot(up[:, 0], up[:, 1]) > 0.2, np.nan_to_num(side), 0).astype(np.int8)
+
+
+def _head(box: np.ndarray, up: np.ndarray, sel: Select) -> np.ndarray:
+    """The ``head_frac`` of each person ``[x0, y0, x1, y1]`` at its end on the image side ``up``, central
+    ``head_width``: a robot on its side or roof sees people rotated."""
+    side = up % 2 == 1  # the body lies along x
+    lo, hi = (np.where(side, box[:, i], box[:, i + 1]) for i in (0, 2))  # along the body
+    a, b = (np.where(side, box[:, i + 1], box[:, i]) for i in (0, 2))  # across it
+    cut = sel.head_frac * (hi - lo)
+    far = (up == 1) | (up == 2)  # the head is at the larger coordinate
+    lo, hi = np.where(far, hi - cut, lo), np.where(far, hi, lo + cut)
+    mid, half = (a + b) / 2, sel.head_width * (b - a) / 2
+    out = np.stack([mid - half, lo, mid + half, hi], axis=1)
+    out[side] = out[side][:, [1, 0, 3, 2]]
+    return out
+
+
 def select(
     candidates: np.ndarray,
     n_frames: int,
@@ -357,10 +384,12 @@ def select(
     sel: Select,
     manual: np.ndarray | None = None,
     cfg: Detect = Detect(),
+    up: np.ndarray | None = None,
 ) -> np.ndarray:
     """Filled boxes from raw ``candidates`` ``[frame, detector, score, x0, y0, x1, y1]`` and ``manual`` rows
     ``[frame, x0, y0, x1, y1]``: rows ``[frame, class, origin, score, x0, y0, x1, y1]``, snapped and clipped.
-    ``cfg`` is how the candidates were detected (its tiles tell a person cut by a tile edge)."""
+    ``cfg`` is how the candidates were detected (its tiles tell a person cut by a tile edge); ``up`` is
+    `image_up` per frame (None: every frame upright)."""
     thr = np.array([sel.face, sel.plate, sel.person], np.float32)
     det = candidates[candidates[:, 2] >= thr[candidates[:, 1].astype(int)]].copy()
     if sel.max_face_px > 0:
@@ -368,10 +397,8 @@ def select(
         det = det[~giant]
     det = det[~_cut_by_tile(det, shape, cfg)]
     person = det[:, 1] == HEAD
-    det[person, 6] = det[person, 4] + sel.head_frac * (det[person, 6] - det[person, 4])
-    half = sel.head_width * (det[person, 5] - det[person, 3]) / 2
-    centre = (det[person, 3] + det[person, 5]) / 2
-    det[person, 3], det[person, 5] = centre - half, centre + half
+    frames = det[person, 0].astype(int)
+    det[person, 3:7] = _head(det[person, 3:7], np.zeros(len(frames), np.int8) if up is None else up[frames], sel)
     extra = temporal(det, n_frames, sel)
     rows = np.concatenate([np.insert(det, 2, DETECTED, axis=1), np.insert(extra, 2, TEMPORAL, axis=1)])
     for r in rows:
@@ -507,6 +534,7 @@ def anonymize_scene(
         raise SystemExit(f"{src}: no images")
     manual = np.zeros((0, 5), np.float32) if manual is None else manual
     manual_digest = hashlib.sha256(np.ascontiguousarray(manual, np.float32).tobytes()).hexdigest()
+    up = image_up(src, n)
 
     old_meta = old = None
     if (dst / LEDGER_JSON).is_file() and (dst / LEDGER_NPZ).is_file():
@@ -524,7 +552,7 @@ def anonymize_scene(
         and old_meta["select"] == _jsonable(asdict(sel))
         and old_meta["manual"]["sha256"] == manual_digest
         # the same boxes again: a newer selection code rewrites the images
-        and np.array_equal(select(old["candidates"], n, tuple(old_meta["shape"]), sel, manual, cfg), old["boxes"])
+        and np.array_equal(select(old["candidates"], n, tuple(old_meta["shape"]), sel, manual, cfg, up), old["boxes"])
     ):
         log(f"{dst.name}: up to date")
         return old_meta
@@ -568,7 +596,7 @@ def anonymize_scene(
         raise SystemExit(
             f"{dst.name}: manual box(es) not on a frame or not x0 < x1, y0 < y1 inside the image: {bad[:3]}"
         )
-    boxes = select(candidates, n, shape, sel, manual, cfg)
+    boxes = select(candidates, n, shape, sel, manual, cfg, up)
     by_frame = {int(f): boxes[boxes[:, 0] == f, 4:8] for f in np.unique(boxes[:, 0])}
     (dst / LEDGER_JSON).unlink(missing_ok=True)  # the scene is unfinished until the record is written again
     tmp = dst / "images.tmp"
@@ -991,7 +1019,8 @@ def evaluate(root: Path, labels: list[dict], overrides: dict, cover: float = 0.9
             raise SystemExit(f"a threshold below the record's floor {meta['detect']['floor']}")
         manual = rec["boxes"][rec["boxes"][:, 1] == MANUAL][:, [0, 4, 5, 6, 7]]
         cfg = Detect(**{**meta["detect"], "grids": tuple(meta["detect"]["grids"])})
-        boxes = select(rec["candidates"], meta["frames"], tuple(meta["shape"]), sel, manual, cfg)
+        up = image_up(scene, meta["frames"])
+        boxes = select(rec["candidates"], meta["frames"], tuple(meta["shape"]), sel, manual, cfg, up)
         K = np.loadtxt(scene / "camera_intrinsics.txt") if (scene / "camera_intrinsics.txt").is_file() else None
         h, w = meta["shape"]
         cx, cy = (K[0, 2], K[1, 2]) if K is not None else (w / 2, h / 2)

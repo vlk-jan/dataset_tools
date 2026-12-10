@@ -209,6 +209,44 @@ def test_a_person_becomes_its_head_snapped_to_the_block_grid():
     assert (rows[0, 4:8] % an.GRID == 0).all()
 
 
+OPTICAL = np.array([[0, 0, 1, 0], [-1, 0, 0, 0], [0, -1, 0, 0], [0, 0, 0, 1.0]])  # x right, y down, z forward
+
+
+def roll(deg: float) -> list:
+    c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    return [[1, 0, 0], [0, c, -s], [0, s, c]]
+
+
+def test_the_head_is_at_the_persons_end_that_is_up_in_the_world(tmp_path):
+    cands = np.array([[f, 2, 0.9, 40, 40, 100, 240] for f in range(4)], np.float32)  # 60 x 200 in every frame
+    sel = an.Select(head_frac=0.3, head_width=0.6, dilate=1.0, extend=0)
+    rows = an.select(cands, 4, (256, 320), sel, up=np.array([0, 1, 2, 3], np.int8))
+    assert rows[:, 4:8].tolist() == [
+        [48, 32, 96, 112],  # upright: the top, as without ``up``
+        [80, 80, 112, 208],  # up is the image's right: x 82..100, y 80..200
+        [48, 176, 96, 240],  # upside down: the bottom, y 180..240
+        [32, 80, 64, 208],  # up is the left: x 40..58
+    ]
+    np.save(tmp_path / "gravity_align.npy", np.array([roll(a) for a in (0, 90, 180, -90, 30)]))
+    np.savetxt(tmp_path / "T_cam_to_base.txt", OPTICAL)
+    assert an.image_up(tmp_path, 5).tolist() == [0, 3, 2, 1, 0]  # rolled onto its right side, up is on the left
+    assert an.image_up(tmp_path / "no_such_scene", 3).tolist() == [0, 0, 0]
+
+
+def test_a_robot_on_its_roof_fills_the_lower_end_of_a_person(tmp_path):
+    src, dst = write_jpeg_scene(tmp_path / "src" / "0000", frames=2), tmp_path / "dst" / "0000"
+    np.save(src / "gravity_align.npy", np.array([roll(180), roll(180)]))
+    np.savetxt(src / "T_cam_to_base.txt", OPTICAL)
+    person = {"face": Nothing(), "plate": Nothing(), "person": Bright()}  # the square (y 80..104) as a person
+    sel = an.Select(dilate=1.0, extend=0)
+    an.anonymize_scene(src, dst, person, an.Detect(grids=(1,)), sel, log=lambda _: None)
+    meta, rec = an.read_record(dst)
+    assert rec["boxes"][:, [5, 7]].tolist() == [[96, 112], [96, 112]]  # its lower quarter, y 98..104, snapped
+    assert an.anonymize_scene(src, dst, person, an.Detect(grids=(1,)), sel, log=lambda _: None) == meta  # up to date
+    labels = [{"scene": "0000", "frame": 0, "boxes": [(an.FACE, True, np.array([100, 98, 124, 104]))]}]
+    assert an.evaluate(tmp_path / "dst", labels, {})["face"]["all"]["recall"] == 1.0  # as run does
+
+
 def test_a_person_cut_by_a_tile_edge_is_no_head_when_a_taller_box_holds_it():
     edge = an.tiles(256, 320, 2, 0.15)[2][1]  # top of the lower 2x2 tiles
     tall = [0, 2, 0.9, 100, edge - 80, 140, edge + 60]
