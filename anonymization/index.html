@@ -858,7 +858,7 @@ keep the originals and are never published.</p>
 </tr>
 <tr>
 <td>People</td>
-<td><a href="https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365">RT-DETR</a> R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 25 % of each person box, its central 80 %, is filled as the head; the body is kept. A person box whose top is a tile's edge, inside a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector</td>
+<td><a href="https://huggingface.co/PekingU/rtdetr_r101vd_coco_o365">RT-DETR</a> R101, COCO + Objects365 (Apache-2.0), pinned revision; the top 25 % of each person box, its central 80 %, is filled as a fallback head box when no tight face box already falls inside it (the body is kept). A person box whose top is a tile's edge, overlapping a taller box of the same person, is a tile's view of the lower body and gives no head. Catches people seen from behind or too small for a face detector</td>
 </tr>
 <tr>
 <td>Views</td>
@@ -870,7 +870,7 @@ keep the originals and are never published.</p>
 </tr>
 <tr>
 <td>Fill</td>
-<td>each box dilated 1.05x, snapped outward to the 16 px JPEG block grid, and every connected region set to its mean colour: irreversible, and it decodes exactly flat, which the checks rely on</td>
+<td>face boxes dilated 1.25x, head and plate boxes 1.05x, snapped outward to the 16 px JPEG block grid, and every connected region set to its mean colour: irreversible, and it decodes exactly flat, which the checks rely on</td>
 </tr>
 <tr>
 <td>Encoding</td>
@@ -942,12 +942,13 @@ the weights once on the login node:</p>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="s2">an.Persons(an.PERSON_MODEL, an.PERSON_REVISION, 'cpu'); an.Residual()"</span>
 </span></code></pre></div>
 <h2 id="1-tune-on-labelled-frames">1. Tune on labelled frames<a class="headerlink" href="#1-tune-on-labelled-frames" title="Permanent link">&para;</a></h2>
-<p>The defaults (face 0.5, plate 0.5, person 0.6; head box top 25 %, central 80 %;
-dilation 1.05x; face boxes ≥ 180 px dropped) were tuned on 1,000 hand-labelled
-Stromovka frames (<code>helhest-anonymize eval</code>): 99.5 % recall on identifiable faces
-(215/216, 95 % lower bound 97.8 %), 100 % on identifiable plates (6/6, lower
-bound 60.7 %), and 1.23 % mean image area filled. Re-tune on labelled frames for
-a new rig or camera. A threshold cannot go
+<p>The defaults (face 0.5, plate 0.5, person 0.6; head box top 25 %, central 80 %
+as fallback when no face box sits inside it; dilation 1.25x on faces, 1.05x on
+heads/plates; face boxes ≥ 180 px dropped) were tuned on 1,000 hand-labelled
+Stromovka frames (<code>helhest-anonymize eval</code>): 99.1 % recall on identifiable faces
+(214/216 at ≥ 90 % cover, 95 % lower bound 97.1 %), 100 % on identifiable plates
+(6/6, lower bound 60.7 %), and 1.04 % mean image area filled. Re-tune on labelled
+frames for a new rig or camera. A threshold cannot go
 below 0.1, the score down to which the record keeps detections.</p>
 <ol>
 <li>
