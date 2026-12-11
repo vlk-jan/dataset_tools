@@ -257,6 +257,23 @@ def test_a_person_cut_by_a_tile_edge_is_no_head_when_a_taller_box_holds_it():
     assert len(rows) == 2 and sorted(rows[:, 4].tolist()) == [96, 208]  # the tall box and the lone one
 
 
+def test_the_robots_tyre_is_no_person_unless_someone_is_seen_at_it():
+    tyre = [0, 82, 38, 240]  # a tile's view of the tyre, at the image's left edge
+    cands = np.array(
+        [
+            [0, 2, 0.9, *tyre],  # the tyre alone: dropped
+            [1, 2, 0.9, *tyre],
+            [1, 2, 0.4, 20, 60, 50, 240],  # a weak person whose head is at the tyre's: the tyre's fill stays
+            [2, 2, 0.9, 4, 82, 40, 240],  # off the edge: a person, not the tyre
+        ],
+        np.float32,
+    )
+    sel = an.Select(dilate=1.0, extend=0, tyres=((0, 80, 40, 240),))
+    rows = an.select(cands, 3, (256, 320), sel)
+    assert rows[:, :2].tolist() == [[1, an.HEAD], [2, an.HEAD]]
+    assert len(an.select(cands, 3, (256, 320), an.Select(dilate=1.0, extend=0, tyres=()))) == 3
+
+
 def test_tiles_cover_the_image_and_map_detections_back():
     for n in (1, 2, 3):
         t = an.tiles(H, W, n, 0.15)

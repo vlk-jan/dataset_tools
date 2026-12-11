@@ -94,6 +94,8 @@ class Select:
     max_gap: int = 7
     extend: int = 2
     gate_px: float = 40.0
+    #: Where the 3x3 middle-row tiles see the robot's own tyres as people (HELHEST, 1296x1600); see `_tyres`.
+    tyres: tuple[tuple[float, float, float, float], ...] = ((0, 408, 155, 888), (1421, 408, 1600, 888))
 
 
 # ---------------------------------------------------------------------------
@@ -351,6 +353,39 @@ def _drop_covered_heads(rows: np.ndarray, max_ratio: float = 4.5) -> np.ndarray:
     return rows[keep]
 
 
+def _tyres(c: np.ndarray, up: np.ndarray, shape: tuple[int, int], sel: Select) -> np.ndarray:
+    """Person candidates that are the robot's tyre: IoU >= 0.8 with a ``sel.tyres`` rect, touching the image's
+    side edge, bottom within 8 px of the rect's. One at or above the person threshold stays when another person
+    candidate >= 0.3 (not hugging the side edges) or a face candidate >= 0.3 has its head centre inside its
+    head box grown by 16 px: someone standing at the tyre keeps the fill it gave them."""
+    w = shape[1]
+    drop = np.zeros(len(c), bool)
+    if not sel.tyres or not len(c):
+        return drop
+    r, b = np.asarray(sel.tyres, np.float32), c[:, 3:7]
+    inter = np.prod((np.minimum(b[:, None, 2:], r[:, 2:]) - np.maximum(b[:, None, :2], r[:, :2])).clip(0, None), axis=2)
+    iou = inter / (np.prod(b[:, 2:] - b[:, :2], axis=1)[:, None] + np.prod(r[:, 2:] - r[:, :2], axis=1) - inter)
+    k = iou.argmax(axis=1)
+    match = (
+        (c[:, 1] == HEAD)
+        & (iou.max(axis=1) >= 0.8)
+        & ((b[:, 0] <= 2) | (b[:, 2] >= w - 2))
+        & (np.abs(b[:, 3] - r[k, 3]) <= 8)
+    )
+    idx = np.flatnonzero(match & (c[:, 2] >= sel.person))
+    p = (c[:, 1] == HEAD) & ~match & (c[:, 2] >= 0.3) & (b[:, 0] > 12) & (b[:, 2] < w - 12)
+    head = _head(b[p], up[c[p, 0].astype(int)], sel)
+    f = (c[:, 1] == FACE) & (c[:, 2] >= 0.3) & (np.maximum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1]) < sel.max_face_px)
+    seen = np.concatenate([np.c_[c[p, 0], (head[:, :2] + head[:, 2:]) / 2], np.c_[c[f, 0], (b[f, :2] + b[f, 2:]) / 2]])
+    seen = seen[np.argsort(seen[:, 0], kind="stable")]
+    zone = _head(b[idx], up[c[idx, 0].astype(int)], sel) + np.array([-16, -16, 16, 16], np.float32)
+    lo, hi = np.searchsorted(seen[:, 0], c[idx, 0], "left"), np.searchsorted(seen[:, 0], c[idx, 0], "right")
+    for i, z, a, e in zip(idx, zone, lo, hi, strict=True):
+        s = seen[a:e, 1:]
+        match[i] = not ((s >= z[:2]) & (s <= z[2:])).all(axis=1).any()
+    return match
+
+
 def image_up(scene: Path, n: int) -> np.ndarray:
     """Per frame, the image side that is up in the world (0 top, 1 right, 2 bottom, 3 left), from the scene's
     ``gravity_align.npy`` and ``T_cam_to_base.txt``. 0 without them and where the camera looks along the vertical."""
@@ -390,6 +425,8 @@ def select(
     ``[frame, x0, y0, x1, y1]``: rows ``[frame, class, origin, score, x0, y0, x1, y1]``, snapped and clipped.
     ``cfg`` is how the candidates were detected (its tiles tell a person cut by a tile edge); ``up`` is
     `image_up` per frame (None: every frame upright)."""
+    up = np.zeros(n_frames, np.int8) if up is None else up
+    candidates = candidates[~_tyres(candidates, up, shape, sel)]
     thr = np.array([sel.face, sel.plate, sel.person], np.float32)
     det = candidates[candidates[:, 2] >= thr[candidates[:, 1].astype(int)]].copy()
     if sel.max_face_px > 0:
@@ -398,7 +435,7 @@ def select(
     det = det[~_cut_by_tile(det, shape, cfg)]
     person = det[:, 1] == HEAD
     frames = det[person, 0].astype(int)
-    det[person, 3:7] = _head(det[person, 3:7], np.zeros(len(frames), np.int8) if up is None else up[frames], sel)
+    det[person, 3:7] = _head(det[person, 3:7], up[frames], sel)
     extra = temporal(det, n_frames, sel)
     rows = np.concatenate([np.insert(det, 2, DETECTED, axis=1), np.insert(extra, 2, TEMPORAL, axis=1)])
     for r in rows:
