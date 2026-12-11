@@ -430,7 +430,7 @@ def test_head_fallback_drops_redundant_head_when_face_inside():
         [
             # Person 1: face detected inside head -> redundant head box is dropped, tight face kept
             [0, an.HEAD, 0.9, 10, 20, 110, 220],  # head: x=[20,100], y=[20,70] (80x50)
-            [0, an.FACE, 0.9, 45, 25, 75, 55],  # face: 30x30 inside head (ratio <= 4.5)
+            [0, an.FACE, 0.9, 45, 25, 75, 55],  # face: 30x30 inside head (ratio <= 3)
             # Person 2: no face detected -> head fallback is kept
             [0, an.HEAD, 0.9, 160, 20, 260, 220],  # head: x=[170,250], y=[20,70]
         ],
@@ -442,11 +442,12 @@ def test_head_fallback_drops_redundant_head_when_face_inside():
     assert len(faces) == 1
     assert len(heads) == 1 and heads[0, 4] >= 160  # only Person 2's head remains
 
-    # A wide multi-person head box (> 4.5x the face width) is NOT dropped by a single face inside it.
+    # A wide multi-person head box (> 3x the face width) is NOT dropped by a single face inside it: the face
+    # may be the neighbour's (seen on a bench in 0001).
     crowd = np.array(
         [
             [0, an.HEAD, 0.9, 10, 20, 310, 220],  # head width 240
-            [0, an.FACE, 0.9, 50, 30, 80, 60],  # face width 30 -> 240 > 4.5 * 30
+            [0, an.FACE, 0.9, 50, 30, 120, 100],  # face width 70 -> 240 > 3 * 70
         ],
         np.float32,
     )

@@ -326,7 +326,7 @@ def _cut_by_tile(det: np.ndarray, shape: tuple[int, int], cfg: Detect) -> np.nda
     return cut
 
 
-def _drop_covered_heads(rows: np.ndarray, max_ratio: float = 4.5) -> np.ndarray:
+def _drop_covered_heads(rows: np.ndarray, max_ratio: float = 3.0) -> np.ndarray:
     """Drop a person-derived head box when a tight face box already sits inside it on the same frame
     (unless the head box is much larger, e.g. a multi-person crowd or close-up person behind a tiny face)."""
     if not len(rows):
