@@ -932,11 +932,11 @@ as for <code>.venv</code>):</p>
 <p><strong>EgoBlur weights.</strong> Request them at
 <a href="https://www.projectaria.com/tools/egoblur">projectaria.com/tools/egoblur</a>
 (an email form), unzip <code>ego_blur_face_gen2.jit</code> and <code>ego_blur_lp_gen2.jit</code> into
-one directory, e.g. <code>/mnt/personal/$USER/egoblur</code>. They are Apache-2.0 but not
+one directory, e.g. <code>/mnt/personal/$USER/projects/dataset_tools/anonymization/models/egoblur</code>. They are Apache-2.0 but not
 redistributed with the dataset.</p>
 <p><strong>RT-DETR and the checker models.</strong> Compute nodes may have no internet; fetch
 the weights once on the login node:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">HF_HOME</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/hf_cache
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">HF_HOME</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/projects/dataset_tools/anonymization/models/hf_cache
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>.venv-anon/bin/python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="s2">from dataset_tools import anonymize as an</span>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="s2">an.Persons(an.PERSON_MODEL, an.PERSON_REVISION, 'cpu'); an.Residual()"</span>
@@ -954,7 +954,7 @@ below 0.1, the score down to which the record keeps detections.</p>
 <li>
 <p>Draw frames to label from the <strong>private</strong> root, weighted towards where
    people are (Stromovka), and keep the copy private, it holds the originals:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>helhest-anonymize<span class="w"> </span>sample<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_5<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/anon_labels<span class="w"> </span><span class="se">\</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>helhest-anonymize<span class="w"> </span>sample<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_5<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/projects/dataset_tools/anonymization/labels<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">    </span>--n<span class="w"> </span><span class="m">1000</span><span class="w"> </span>--scenes<span class="w"> </span><span class="m">0000</span>,0001,0002,0029,0030,0031,0032,0033,0034,0035
 </span></code></pre></div>
 </li>
@@ -980,7 +980,7 @@ below 0.1, the score down to which the record keeps detections.</p>
    more tiles or a detector fine-tuned on these labels.</p>
 <h2 id="2-anonymize">2. Anonymize<a class="headerlink" href="#2-anonymize" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>slurm/slurm_out
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">WEIGHTS</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/egoblur<span class="w"> </span><span class="nv">ANON_ARGS</span><span class="o">=</span><span class="s2">"--set face=... --set plate=... --set person=..."</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">WEIGHTS</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/projects/dataset_tools/anonymization/models/egoblur<span class="w"> </span><span class="nv">ANON_ARGS</span><span class="o">=</span><span class="s2">"--set face=... --set plate=... --set person=..."</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">0</span>-35<span class="w"> </span>slurm/anonymize.batch<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_5<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6
 </span></code></pre></div>
 <p>Each task writes <code>&lt;dst&gt;/&lt;scene&gt;/</code> as a real directory: <code>images/</code> as real files,
@@ -989,8 +989,8 @@ where it really lives (clouds, height maps, labels, ...). It refuses to write
 through a symlinked scene or <code>images/</code>. It then checks the scene against its
 source (every frame). Without Slurm: <code>helhest-anonymize run &lt;src&gt; &lt;dst&gt; --weights DIR [--scenes ...]</code>.</p>
 <h2 id="3-check">3. Check<a class="headerlink" href="#3-check" title="Permanent link">&para;</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nv">WEIGHTS</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/egoblur<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">0</span>-35<span class="w"> </span>slurm/anon_check.batch<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_5<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/anon_check
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nv">WEIGHTS</span><span class="o">=</span>/mnt/personal/<span class="nv">$USER</span>/projects/dataset_tools/anonymization/models/egoblur<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">0</span>-35<span class="w"> </span>slurm/anon_check.batch<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_5<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/projects/dataset_tools/anonymization/check
 </span></code></pre></div>
 <table>
 <thead>
@@ -1072,8 +1072,8 @@ about what they also miss.</p>
 <strong>anonymized</strong> root, leaving out the labelled ones, look at each at full
 resolution, and write <code>ok</code> or <code>leak</code> (an identifiable face, a readable plate,
 legible personal text) into <code>audit.csv</code>:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>helhest-anonymize<span class="w"> </span>sample<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/anon_audit<span class="w"> </span>--n<span class="w"> </span><span class="m">3000</span><span class="w"> </span>--exclude<span class="w"> </span>labels.json
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>helhest-anonymize<span class="w"> </span>bound<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/anon_audit/audit.csv
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>helhest-anonymize<span class="w"> </span>sample<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/HELHEST_v2_6<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/projects/dataset_tools/anonymization/audits/v1<span class="w"> </span>--n<span class="w"> </span><span class="m">3000</span><span class="w"> </span>--exclude<span class="w"> </span>labels.json
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>helhest-anonymize<span class="w"> </span>bound<span class="w"> </span>/mnt/personal/<span class="nv">$USER</span>/projects/dataset_tools/anonymization/audits/v1/audit.csv
 </span></code></pre></div>
 <p><code>bound</code> gives the one-sided 95 % Clopper-Pearson upper bound on the share of
 frames that leak: with no leak, 299 frames bound it at 1 %, 998 at 0.3 % and
