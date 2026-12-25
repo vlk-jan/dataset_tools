@@ -14,7 +14,7 @@
 # and every frame (RESIDUAL=-1, the default) through the independent detectors (CenterFace, a YOLOv9 plate
 # detector). Hits outside the fills land in OUT/<scene>/residual.csv with the frames outlined, to review.
 #
-#   WEIGHTS=/mnt/personal/$USER/egoblur sbatch --array=0-35 slurm/anon_check.batch DST_ROOT SRC_ROOT OUT_DIR
+#   WEIGHTS=/mnt/personal/$USER/projects/dataset_tools/anonymization/models/egoblur sbatch --array=0-35 slurm/anon_check.batch DST_ROOT SRC_ROOT OUT_DIR
 #
 # REVIEWED=<csv> passes a residual.csv with verdicts: rows marked fp are not reported again. The exit code
 # is 0 only when the scene has no error; residual detections are warnings and only need a review.
@@ -27,7 +27,7 @@ WEIGHTS=${WEIGHTS:?set WEIGHTS to the EgoBlur Gen2 model directory}
 REPO=${REPO:-${SLURM_SUBMIT_DIR:-$PWD}}
 . "$REPO/slurm/common.sh" || { echo "not a dataset_tools checkout: $REPO -- submit from the repository root"; exit 1; }
 PY="$REPO/.venv-anon/bin/python"
-export HF_HOME=${HF_HOME:-/mnt/personal/$USER/hf_cache}
+export HF_HOME=${HF_HOME:-/mnt/personal/$USER/projects/dataset_tools/anonymization/models/hf_cache}
 BINDS="--bind /mnt/personal --bind /mnt/data --bind $WEIGHTS"
 scene=$(printf "%04d" "$SLURM_ARRAY_TASK_ID")
 mkdir -p "$OUT/$scene"

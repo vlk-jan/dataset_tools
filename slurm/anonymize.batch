@@ -14,7 +14,7 @@
 # real directory (images + anonymization record, everything else linked), then checks every frame of it
 # against the source (helhest-anonymize check --all --source).
 #
-#   WEIGHTS=/mnt/personal/$USER/egoblur sbatch --array=0-35 slurm/anonymize.batch SRC_ROOT DST_ROOT
+#   WEIGHTS=/mnt/personal/$USER/projects/dataset_tools/anonymization/models/egoblur sbatch --array=0-35 slurm/anonymize.batch SRC_ROOT DST_ROOT
 #
 # Array index = scene number. WEIGHTS: the directory holding ego_blur_face_gen2.jit and ego_blur_lp_gen2.jit.
 # ANON_ARGS passes options, e.g. ANON_ARGS="--set face=0.2 --manual docs/anon_manual.csv". A scene whose
@@ -31,7 +31,7 @@ WEIGHTS=${WEIGHTS:?set WEIGHTS to the EgoBlur Gen2 model directory}
 REPO=${REPO:-${SLURM_SUBMIT_DIR:-$PWD}}
 . "$REPO/slurm/common.sh" || { echo "not a dataset_tools checkout: $REPO -- submit from the repository root"; exit 1; }
 PY="$REPO/.venv-anon/bin/python"
-export HF_HOME=${HF_HOME:-/mnt/personal/$USER/hf_cache}
+export HF_HOME=${HF_HOME:-/mnt/personal/$USER/projects/dataset_tools/anonymization/models/hf_cache}
 BINDS="--bind /mnt/personal --bind /mnt/data --bind $WEIGHTS"
 scene=$(printf "%04d" "$SLURM_ARRAY_TASK_ID")
 [ -d "$SRC/$scene/images" ] || { echo "$scene: no images at $SRC/$scene"; exit 1; }

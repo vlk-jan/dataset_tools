@@ -51,14 +51,14 @@ uv pip install --python .venv-anon -e ".[anon,test]"
 **EgoBlur weights.** Request them at
 [projectaria.com/tools/egoblur](https://www.projectaria.com/tools/egoblur)
 (an email form), unzip `ego_blur_face_gen2.jit` and `ego_blur_lp_gen2.jit` into
-one directory, e.g. `/mnt/personal/$USER/egoblur`. They are Apache-2.0 but not
+one directory, e.g. `/mnt/personal/$USER/projects/dataset_tools/anonymization/models/egoblur`. They are Apache-2.0 but not
 redistributed with the dataset.
 
 **RT-DETR and the checker models.** Compute nodes may have no internet; fetch
 the weights once on the login node:
 
 ```bash
-export HF_HOME=/mnt/personal/$USER/hf_cache
+export HF_HOME=/mnt/personal/$USER/projects/dataset_tools/anonymization/models/hf_cache
 .venv-anon/bin/python -c "
 from dataset_tools import anonymize as an
 an.Persons(an.PERSON_MODEL, an.PERSON_REVISION, 'cpu'); an.Residual()"
@@ -79,7 +79,7 @@ below 0.1, the score down to which the record keeps detections.
    people are (Stromovka), and keep the copy private, it holds the originals:
 
     ```bash
-    helhest-anonymize sample /mnt/personal/$USER/HELHEST_v2_5 /mnt/personal/$USER/anon_labels \
+    helhest-anonymize sample /mnt/personal/$USER/HELHEST_v2_5 /mnt/personal/$USER/projects/dataset_tools/anonymization/labels \
         --n 1000 --scenes 0000,0001,0002,0029,0030,0031,0032,0033,0034,0035
     ```
 
@@ -106,7 +106,7 @@ below 0.1, the score down to which the record keeps detections.
 
 ```bash
 mkdir -p slurm/slurm_out
-WEIGHTS=/mnt/personal/$USER/egoblur ANON_ARGS="--set face=... --set plate=... --set person=..." \
+WEIGHTS=/mnt/personal/$USER/projects/dataset_tools/anonymization/models/egoblur ANON_ARGS="--set face=... --set plate=... --set person=..." \
     sbatch --array=0-35 slurm/anonymize.batch /mnt/personal/$USER/HELHEST_v2_5 /mnt/personal/$USER/HELHEST_v2_6
 ```
 
@@ -119,8 +119,8 @@ source (every frame). Without Slurm: `helhest-anonymize run <src> <dst> --weight
 ## 3. Check
 
 ```bash
-WEIGHTS=/mnt/personal/$USER/egoblur \
-    sbatch --array=0-35 slurm/anon_check.batch /mnt/personal/$USER/HELHEST_v2_6 /mnt/personal/$USER/HELHEST_v2_5 /mnt/personal/$USER/anon_check
+WEIGHTS=/mnt/personal/$USER/projects/dataset_tools/anonymization/models/egoblur \
+    sbatch --array=0-35 slurm/anon_check.batch /mnt/personal/$USER/HELHEST_v2_6 /mnt/personal/$USER/HELHEST_v2_5 /mnt/personal/$USER/projects/dataset_tools/anonymization/check
 ```
 
 | Code | Severity | Meaning |
@@ -160,8 +160,8 @@ resolution, and write `ok` or `leak` (an identifiable face, a readable plate,
 legible personal text) into `audit.csv`:
 
 ```bash
-helhest-anonymize sample /mnt/personal/$USER/HELHEST_v2_6 /mnt/personal/$USER/anon_audit --n 3000 --exclude labels.json
-helhest-anonymize bound /mnt/personal/$USER/anon_audit/audit.csv
+helhest-anonymize sample /mnt/personal/$USER/HELHEST_v2_6 /mnt/personal/$USER/projects/dataset_tools/anonymization/audits/v1 --n 3000 --exclude labels.json
+helhest-anonymize bound /mnt/personal/$USER/projects/dataset_tools/anonymization/audits/v1/audit.csv
 ```
 
 `bound` gives the one-sided 95 % Clopper-Pearson upper bound on the share of
