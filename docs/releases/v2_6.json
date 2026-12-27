@@ -1,5 +1,5 @@
 {
- "_note": "HELHEST v2.6: v2.5 with anonymized camera images (helhest-anonymize, docs/anonymization.md). Every other file of a scene is linked from v2.5's. Fill in anonymization.select from the evaluation and anonymization.audit from the human audit before finalising.",
+ "_note": "HELHEST v2.6: v2.5 with anonymized camera images (helhest-anonymize, docs/anonymization.md). Every other file of a scene is linked from v2.5's.",
  "inherit": "v2_5.json",
  "dataset_version": "2.6",
  "title": "HELHEST v2.6",
@@ -10,7 +10,7 @@
   "consumers": "a consumer reads images.extension and refuses a root whose files are not what it declares; a root without the key holds PNG"
  },
  "anonymization": {
-  "summary": "Faces, licence plates and fallback heads of people are filled with a flat colour in every camera image: EgoBlur Gen2 faces and plates and RT-DETR people (the top centre of each person box, dropped when a tight face box already covers it; bodies are kept), on the full frame and on 2x2 and 3x3 tiles, tracks bridged over gaps of up to 0.5 s; face detections >= 180 px dropped as false positives; face boxes dilated 1.25x and head/plate boxes 1.05x, snapped to the JPEG block grid and set to their region's mean colour. Each scene's anonymization.npz lists every filled box (a mask for training) and the hash of every image; anonymization.json the models and settings. Logos are not filled. Do not attempt to re-identify anyone in the data.",
+  "summary": "Faces, licence plates and fallback heads of people are filled with a flat colour in every camera image: EgoBlur Gen2 faces and plates and RT-DETR people (the top centre of each person box, dropped when a face box at least a third its size already lies in it; bodies are kept), on the full frame and on 2x2 and 3x3 tiles, tracks bridged over gaps of up to 0.5 s; face detections >= 180 px dropped as false positives; the robot's own tyres, detected as people at fixed places at the image edges, dropped unless another person or face is detected there; face boxes dilated 1.25x and head/plate boxes 1.05x, snapped to the JPEG block grid and set to their region's mean colour. Each scene's anonymization.npz lists every filled box (a mask for training) and the hash of every image; anonymization.json the models and settings. What the detectors missed and a person noticed, the audit's leaks included, is filled by hand (docs/anon_manual.csv). Logos are not filled. Faces too dark or too far away to recognise may remain. Do not attempt to re-identify anyone in the data.",
   "tool": "dataset_tools.anonymize (helhest-anonymize), docs/anonymization.md",
   "models": {
    "face": "EgoBlur Gen2 ego_blur_face_gen2.jit (Apache-2.0)",
@@ -28,20 +28,28 @@
    "max_face_px": 180.0,
    "max_gap": 7,
    "extend": 2,
-   "gate_px": 40.0
+   "gate_px": 40.0,
+   "tyres": [[0, 408, 155, 888], [1421, 408, 1600, 888]]
   },
   "evaluation": {
    "frames": 1000,
    "scenes": ["0000", "0001", "0002", "0029", "0030", "0031", "0032", "0033", "0034", "0035"],
    "cover": 0.9,
-   "filled_fraction_mean": 0.0104,
-   "face_identifiable": {"caught": 214, "n": 216, "recall": 0.9907, "lower95": 0.9711},
-   "face_all": {"caught": 611, "n": 647, "recall": 0.9444, "lower95": 0.9272},
+   "filled_fraction_mean": 0.0063,
+   "face_identifiable": {"caught": 215, "n": 216, "recall": 0.9954, "lower95": 0.9782},
+   "face_all": {"caught": 615, "n": 647, "recall": 0.9505, "lower95": 0.9341},
    "plate_identifiable": {"caught": 6, "n": 6, "recall": 1.0, "lower95": 0.607},
    "plate_all": {"caught": 15, "n": 16, "recall": 0.9375, "lower95": 0.736}
   },
-  "audit": null,
-  "takedown": "TODO: contact for removal requests; quote the scene and frame (e.g. 0002/27822)"
+  "audit": {
+   "frames": 1000,
+   "leaks": 4,
+   "confidence": 0.95,
+   "leak_rate_upper": 0.0091,
+   "date": "2026-12-25",
+   "note": "All four leaks were in 0002 (frames 6126, 14844, 18557, 25561) and were filled by hand afterwards; the counts are from before that. Heads too dark or too far away to recognise were not counted."
+  },
+  "takedown": "vlkjan6@fel.cvut.cz; quote the scene and frame (e.g. 0002/27822)"
  },
  "curation": {
   "schema": "dataset_tools.viewer/curation@1",
@@ -331,5 +339,15 @@
     "description": "Stromovka: dense weeds and long grass over steep grass banks, people watching; validation"
    }
   }
- }
+ },
+ "open_items": [
+  "Wheel centres: front (0, +-0.36), rear (-0.697, 0) in base_link are what the robot itself publishes -- /robot_description in the 2026-09-14, 09-22 and 09-28 bags (continuous joints left_wheel_j, right_wheel_j, rear_wheel_j; hence absent from tf_static). Those are the anchor positions the height maps use. The same URDF gives the wheels r = 0.36 and base_footprint at z = -0.36, which is the part known to be inherited from a previous HELHEST.",
+  "Wheel radius: OPEN. The URDF's 0.36 m was written on 2025-04-02 (helhest-common 04daac0, the same commit that set the wheel centres) and never edited since, so it carries no information about the wheels fitted for the 2026 rebuild; the user confirms the current wheels are different and the robot was not accessible to measure. What the recordings give: (1) metres of ground per radian of /joint_states wheel rate = 0.334 on made surfaces (driven path over integrated front-wheel rotation: 0000 0.334, 0001 0.329, 0002 0.334; ground-truth speed over wheel rate gives 0.336), lower on deformable ground where the wheels slip (Lipník 0.31, meadow 0.30-0.33), 0.327 pooled over the root -- the URDF's 0.36 over-predicts the driven path by 10 %. That is the constant anything driven by joint_states needs, whatever sits between wheel and encoder. (2) The physical radius, which sets where the wheel bottom is: the lidar ground at -0.317 m on the flat plaza is the only evidence; whether /joint_states is wheel-side, which would make 0.334 a physical rolling radius too, is not verified. Closing it needs the firmware's encoder or gear scaling, or a tape measure. The height-map anchors use 0.36 with the shift relevel, which puts them on the lidar ground regardless of the radius; a simulator or a contact-label generator has no such relevel and needs the real number.",
+  "The lidar ground reads about 0.27 m below base_link on flat made surfaces (2026-09-30, body-frame plane fits over 17 scenes of v2.1) while the wheel bottoms at r 0.334 are 0.334 m below it: a 6-7 cm gap. With the pinned chain the lidar sits 0.106 m above base_link; the user measured the housing centre at about 0.136 m, which would lower the ground by up to 3 cm and leaves 4-5 cm unexplained. Not in the tf chain: needs the axle height above flat ground and the Odin centre above the axle measured on the robot.",
+  "The height-map anchors are the tilted contact plane at r 0.36 shifted onto the lidar ground of the 0.65-2.5 m annulus (DRIFT shift relevel), which hides that gap and copies the height from ahead of the robot, wrong by the annulus's rise at a slope break. Plain contacts at -r with a measured constant would remove both; the constant is the item above.",
+  "Fixposition mounting pitch (~2 deg): see gravity_align.",
+  "Odin1 vs GNSS clock: the Odin1 stamps run 5-15 ms behind GNSS time, scene by scene (pose_check clock_lag_s). Everything in a scene shares the Odin1 clock, so it only matters when gps.npy is related to frames.",
+  "Scenes whose pose_check carries a WARNING (relocalisation jumps of the Odin1 odometry) are segmented at the jumps; the segment contract is what protects a consumer.",
+  "Stromovka (0000-0002): after the odom_frame correction the lidar ground 1-4 m ahead still slopes 0.35-0.75 deg below the driven path along travel (Lipník: 0); no frame rotation removes it, since pose and cloud frames now agree by ICP. Unexplained (2026-10-06): crowned paths, or a range-dependent bias of the Odin1 on that site's surfaces."
+ ]
 }
